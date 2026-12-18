@@ -41,7 +41,7 @@ AltHive implementation is complete for the planned scope: pure-Rust core, React/
 | Tauri CLI config inspection | `npm run tauri -- info` | Config parsed; CSP/devUrl/framework detected |
 | Tauri shell Rust logic type-check | Temporary stub harness compiling `state.rs`/`commands.rs` against `althive-core` | Pass (not a substitute for full Tauri compilation) |
 
-Frontend build outputs: JS 310.97 kB (90.77 kB gzip), CSS 27.44 kB (6.51 kB gzip), `npm run build` wall time 3.92 s including type-check.
+Frontend build outputs: JS 310.97 kB (90.77 kB gzip), CSS 27.44 kB (6.51 kB gzip), `npm run build` wall time 3.93 s including type-check.
 
 ### Native shell blocker
 
@@ -93,6 +93,8 @@ Optimizations applied during M7: vault save/encrypted export now serialize borro
 - `0691328` feat(app): wire workspace state, navigation, and launch flows
 - `163f703` test(app): cover vault access and workspace interactions
 - `2c27906`..`6868b98` Tauri shell scaffold, config, icons, commands/state, and frontend contract fixes
+- `57027d9`..`61efcc7` vault/import optimizations, reproducible benchmark example, Tauri CLI script, audit alignment, and project documentation
+- `ef7a992`..`429d511` Tailwind source scanning optimization and documentation update
 
 ## Remaining issues and limitations
 
