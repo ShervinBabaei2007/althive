@@ -254,7 +254,7 @@ export function LaunchTargetModal({ account, library, onClose, onLaunch }: Launc
     setBusy(true);
     let launched = false;
     try {
-      const target = await bridge.resolvePrivateLink(link.trim());
+      const target = await bridge.resolvePrivateLink(account.userId, link.trim());
       onLaunch({
         userId: account.userId,
         target: { kind: "private", placeId: target.placeId, linkCode: target.linkCode },

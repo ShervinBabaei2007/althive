@@ -376,6 +376,68 @@ describe("accounts workspace", () => {
     await waitFor(() => expect(screen.queryByText("Second")).not.toBeInTheDocument());
     expect(await screen.findByText("Account removed")).toBeInTheDocument();
   });
+
+  it("updates account health when validation reports an expired cookie", async () => {
+    api.validateAccounts.mockResolvedValueOnce({
+      accounts: [
+        {
+          ...baseAccount,
+          valid: false,
+          health: "expired",
+          lastValidatedAt: "2026-02-01T10:05:00Z",
+        },
+      ],
+      failures: [
+        { userId: 1001, message: "This account cookie is invalid or has expired" },
+      ],
+    });
+    const user = userEvent.setup();
+    await renderReady();
+    await user.click(screen.getByRole("button", { name: "Accounts" }));
+    expect(await screen.findByText("Healthy")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Validate Main" }));
+    expect(
+      await screen.findByText(
+        "Validation failed: This account cookie is invalid or has expired",
+      ),
+    ).toBeInTheDocument();
+    expect(await screen.findByText("Needs re-login")).toBeInTheDocument();
+    expect(screen.queryByText("Validated 1 accounts")).not.toBeInTheDocument();
+  });
+
+  it("resolves a private server link with the launching account", async () => {
+    api.bootstrap.mockResolvedValue(
+      readyState({ settings: { ...defaultSettings, confirmBeforeLaunch: false } }),
+    );
+    const user = userEvent.setup();
+    await renderReady();
+    await user.click(screen.getByRole("button", { name: "Accounts" }));
+    await screen.findByText(/@fixture_user/);
+
+    await user.click(screen.getByRole("button", { name: "Launch Main" }));
+    const launchDialog = openDialog();
+    await within(launchDialog).findByRole("heading", { name: "Launch as Main" });
+    await user.click(within(launchDialog).getByLabelText("Private server"));
+    const link = "https://www.roblox.com/share?code=abc123&type=Server";
+    await user.type(
+      within(launchDialog).getByLabelText("Private server link or code"),
+      link,
+    );
+    await user.click(within(launchDialog).getByRole("button", { name: "Launch Roblox" }));
+
+    await waitFor(() =>
+      expect(api.resolvePrivateLink).toHaveBeenCalledWith(1001, link),
+    );
+    await waitFor(() =>
+      expect(api.launchGame).toHaveBeenCalledWith(1001, {
+        kind: "private",
+        placeId: 202,
+        linkCode: "code-1",
+      }),
+    );
+    expect(await screen.findByText("Launched as Main (PID 4321)")).toBeInTheDocument();
+  });
 });
 
 describe("games workspace", () => {

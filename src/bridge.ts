@@ -84,8 +84,8 @@ export const bridge = {
   searchGames: (query: string) => call<GameSummary[]>("search_games", { query }),
   getServers: (placeId: number, cursor?: string | null) =>
     call<ServersPage>("get_servers", { placeId, cursor: cursor ?? null }),
-  resolvePrivateLink: (link: string) =>
-    call<PrivateServerTarget>("resolve_private_link", { link }),
+  resolvePrivateLink: (userId: number, link: string) =>
+    call<PrivateServerTarget>("resolve_private_link", { userId, link }),
   launchGame: (userId: number, target: LaunchTarget) =>
     call<LaunchResult>("launch_game", { userId, target }),
 

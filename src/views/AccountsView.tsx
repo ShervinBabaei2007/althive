@@ -204,10 +204,14 @@ export function AccountsView({
 
   const handleValidationOutcome = useCallback(
     (result: ValidationBatchResult) => {
-      if (result.accounts.length > 0) {
-        onNotify("success", t("accounts.validationDone", { ok: result.accounts.length }));
+      const failedIds = new Set(result.failures.map((failure) => failure.userId));
+      const validatedCount = result.accounts.filter(
+        (account) => !failedIds.has(account.userId),
+      ).length;
+      if (validatedCount > 0) {
+        onNotify("success", t("accounts.validationDone", { ok: validatedCount }));
       }
-      if (result.failures.length === 1 && result.accounts.length === 0) {
+      if (result.failures.length === 1 && validatedCount === 0) {
         onNotify(
           "error",
           t("accounts.validationSingleFailed", { message: result.failures[0]?.message ?? "" }),
