@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use aes_gcm::aead::{Aead, KeyInit, Payload};
@@ -87,9 +87,15 @@ struct VaultEnvelope {
     ciphertext: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Deserialize)]
 pub(crate) struct VaultData {
     pub accounts: Vec<Account>,
+}
+
+/// Borrowed view used when serializing vault contents without cloning account secrets.
+#[derive(Serialize)]
+struct VaultPayload<'a> {
+    accounts: &'a [Account],
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -203,8 +209,8 @@ impl Vault {
     }
 
     pub fn save(&mut self) -> Result<(), CoreError> {
-        let data = VaultData {
-            accounts: self.accounts.clone(),
+        let data = VaultPayload {
+            accounts: &self.accounts,
         };
         let plaintext = Zeroizing::new(
             serde_json::to_vec(&data)
@@ -416,15 +422,17 @@ impl Vault {
                 })
             }
             ImportMode::Merge => {
+                let mut index_by_user: HashMap<i64, usize> = self
+                    .accounts
+                    .iter()
+                    .enumerate()
+                    .map(|(index, account)| (account.user_id, index))
+                    .collect();
                 let mut added = 0usize;
                 let mut replaced = 0usize;
                 for account in deduped {
-                    if let Some(existing) = self
-                        .accounts
-                        .iter_mut()
-                        .find(|candidate| candidate.user_id == account.user_id)
-                    {
-                        *existing = account;
+                    if let Some(&index) = index_by_user.get(&account.user_id) {
+                        self.accounts[index] = account;
                         replaced += 1;
                     } else {
                         if self.accounts.len() >= MAX_ACCOUNTS {
@@ -432,6 +440,7 @@ impl Vault {
                                 "The vault supports at most {MAX_ACCOUNTS} accounts"
                             )));
                         }
+                        index_by_user.insert(account.user_id, self.accounts.len());
                         self.accounts.push(account);
                         added += 1;
                     }
@@ -650,9 +659,7 @@ pub fn encrypt_accounts_with_password(
     kdf: KdfConfig,
 ) -> Result<Vec<u8>, CoreError> {
     validation::validate_password(password)?;
-    let data = VaultData {
-        accounts: accounts.to_vec(),
-    };
+    let data = VaultPayload { accounts };
     let plaintext = Zeroizing::new(
         serde_json::to_vec(&data)
             .map_err(|_| CoreError::Storage("Failed to serialize backup data".into()))?,
