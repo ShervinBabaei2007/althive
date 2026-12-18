@@ -1,24 +1,150 @@
-# AltHive
+<p align="center">
+  <img src="src-tauri/icons/128x128.png" width="112" height="112" alt="AltHive icon">
+</p>
 
-**One hive for every Roblox alt.**
+<h1 align="center">AltHive</h1>
 
-AltHive is a local-first, open-source desktop workspace for managing Roblox accounts, launching supported clients, and monitoring running sessions. It is built with Rust, Tauri 2, React, TypeScript, Tailwind CSS, and Vite, with a Linux-first design and graceful degradation on other platforms.
+<p align="center">
+  <strong>One hive for every Roblox alt.</strong><br>
+  A local-first, open-source Roblox account manager for Linux, built with Rust, Tauri 2, React, and TypeScript.
+</p>
 
-## Core features
+<p align="center">
+  <a href="https://github.com/ShervinBabaei2007/althive/releases/latest"><img src="https://img.shields.io/github/v/release/ShervinBabaei2007/althive?label=release" alt="Latest release"></a>
+  <a href="https://github.com/ShervinBabaei2007/althive/releases"><img src="https://img.shields.io/github/downloads/ShervinBabaei2007/althive/total?label=downloads" alt="Total downloads"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/ShervinBabaei2007/althive" alt="GPL-3.0 license"></a>
+</p>
 
-- **Encrypted account vault:** Password-protected local storage using Argon2id and AES-256-GCM, zeroized keys and secrets, owner-only file permissions, atomic writes, and `.bak` recovery.
-- **Account management:** Add accounts with validated Roblox session cookies, edit aliases/descriptions/groups, filter and search, remove, and track validation health and staleness.
-- **Validation and import/export:** Batch cookie validation with retry-bounded requests, encrypted backups, merge/replace restore, and import of plaintext legacy `AccountData.json` exports.
-- **Games and servers:** Search Roblox games, browse public servers with pagination, join servers, and keep a bounded local favorites/recent library.
-- **Saved places:** Manually entered place IDs are saved (up to 20) with the game name and icon, so they can be joined again with one click.
-- **Supported client launching:** Launch installed clients through Sober, Vinegar, `xdg-open`, a user-configured executable, or platform-native openers using documented `roblox-player:` URIs.
-- **Running clients:** Linux `/proc` scanning for Roblox-compatible processes with CPU and memory usage, plus optional `wmctrl` window listing and focusing.
-- **Preferences, themes, and localization:** Dark/light/system themes, amber accent palette, reduced-motion support, English and German translations, and persisted validated settings.
-- **Diagnostics:** Sanitized capability report that never includes cookies, account identifiers, or filesystem paths.
+<p align="center">
+  <a href="https://github.com/ShervinBabaei2007/althive/releases/latest"><img src="https://img.shields.io/badge/Download_Latest_release-2EA043?style=for-the-badge&logo=github&logoColor=white" alt="Download latest release"></a>
+</p>
 
-AltHive intentionally does **not** implement multi-instance bypasses, botting or auto-rejoin, script execution, remote-control servers, client patching, hidden telemetry, or credential logging.
+AltHive lets you keep your Roblox accounts in one encrypted vault, check which sessions are still valid, browse games and public servers, and launch supported clients through Sober, Vinegar, or a launcher you choose. It is useful for storage accounts, group accounts, and any setup where you switch between several accounts often.
 
-## Architecture
+You are welcome to edit the code and open pull requests if they improve the project.
+
+AltHive intentionally does **not** include multi-instance bypasses, botting or auto-rejoin, script execution, remote-control servers, client patching, hidden telemetry, or credential logging.
+
+# WARNING
+
+Your `.ROBLOSECURITY` cookie is your Roblox session key. Anyone who has it can use your account, spend your Robux, or get the account terminated. **Never share your cookie, your `vault.json`, or an exported backup with anyone.** AltHive stores the cookie only in your encrypted local vault and never logs it.
+
+# Download
+
+Download AltHive from [Releases](https://github.com/ShervinBabaei2007/althive/releases).
+
+### Windows
+
+1. Open the [latest release](https://github.com/ShervinBabaei2007/althive/releases/latest).
+2. Download `AltHive_<version>_x64-setup.exe`.
+3. Run the installer and start AltHive.
+
+If Windows SmartScreen warns, only run builds from the official releases page and check the release tag first.
+
+### Linux
+
+1. Open the [latest release](https://github.com/ShervinBabaei2007/althive/releases/latest).
+2. Download `AltHive_<version>_amd64.deb` or `AltHive_<version>_amd64.AppImage`.
+3. Install the `.deb` with your package manager, or make the AppImage executable and run it.
+
+For launching Roblox on Linux, install [Sober](https://sober.vinegarhq.org/) or Vinegar. AltHive detects `sober`, `vinegar`, or `xdg-open` automatically, and you can set a custom launcher path in **Settings**.
+
+### Run from source
+
+Requirements:
+
+- Rust 1.92 or newer
+- Node.js 22.12 or newer with npm
+- Linux Tauri 2 libraries: `libwebkit2gtk-4.1-dev`, `libgtk-3-dev`, `libsoup-3.0-dev`, `libdbus-1-dev`, `librsvg2-dev`, and `patchelf`
+
+```bash
+git clone https://github.com/ShervinBabaei2007/althive.git
+cd althive
+npm install
+npm run tauri build
+```
+
+For development with hot reload:
+
+```bash
+npm run tauri dev
+```
+
+# Features
+
+| Feature | Description | How to |
+| :--- | :--- | :--- |
+| Encrypted Vault | Accounts are stored locally with Argon2id and AES-256-GCM, owner-only file permissions, atomic writes, and `.bak` recovery | Create a vault password on first start |
+| Add Accounts | Add an account with a validated `.ROBLOSECURITY` cookie and optional alias, group, and description | Accounts -> `Add account` |
+| Account Organization | Groups, aliases, descriptions, search, and group filter | Edit an account or use the toolbar |
+| Session Validation | Check cookies against Roblox and show health as Healthy, Needs re-login, or Unchecked | `Validate` or `Validate all` |
+| Staleness Indicator | Marks accounts not used for over 20 days | Shown automatically in the account list |
+| Backup and Restore | Export and import password-protected encrypted backups with merge or replace modes | Backup and restore |
+| Legacy Import | Import plaintext legacy `AccountData.json` exports | Backup and restore -> Import |
+| Games and Servers | Search Roblox games, browse public servers with pagination, and join a server | Games and servers |
+| Saved Places | Saves up to 20 manually entered place IDs with game name and icon for one-click joins | Accounts -> `Launch` -> Saved places |
+| Favorites and Recent | Pin favorite games and keep a capped recent-games list | Games and servers |
+| Client Launching | Launch through Sober, Vinegar, `xdg-open`, a custom executable, or the platform opener | Accounts -> `Launch` or Games -> `Play` |
+| Private Servers | Join a private server from a share link or code | Accounts -> `Launch` -> Private server |
+| Running Clients | Linux `/proc` scan for Roblox-compatible processes with CPU and memory usage | Running clients |
+| Window Management | List and focus client windows when `wmctrl` is installed | Running clients |
+| Themes | Dark, light, and system themes with an amber accent and reduced-motion support | Settings |
+| Localization | English and German interface | Settings -> Language |
+| Diagnostics | Sanitized capability report that never includes cookies, account identifiers, or filesystem paths | Diagnostics |
+
+# Frequently Asked Questions
+
+## **Q:** What is a `.ROBLOSECURITY` cookie?
+
+**A:** It is the cookie Roblox gives your browser when you log in. It acts as your session key. To add an account, log in to `roblox.com`, open your browser developer tools, go to the cookies for `https://www.roblox.com`, copy the value of `.ROBLOSECURITY`, and paste it into AltHive. You can paste it with or without the `.ROBLOSECURITY=` prefix.
+
+## **Q:** Why can I only launch one Roblox client at a time?
+
+**A:** Sober allows only one Roblox client at a time. This is a design limit in Sober, and the Sober team does not support multiple instances. AltHive does not bypass this limit. Close the first client before launching the next account.
+
+## **Q:** Sober says "An instance of Sober is already running" but no Roblox window is open.
+
+**A:** A leftover Sober process is stuck. Run `flatpak kill org.vinegarhq.Sober` in a terminal, then try again.
+
+## **Q:** Sober shows "Failed to fetch remote manifest required for operation".
+
+**A:** Sober cannot reach its update manifest. Check your internet connection, change your DNS to Cloudflare (`1.1.1.1` and `1.0.0.1`), try without a VPN, or update or reinstall Sober. If Sober is a Flatpak with proxy settings, clear them with `flatpak override --user --unset-env=...`.
+
+## **Q:** Why is this program detected as a virus?
+
+**A:** Some antivirus engines flag account managers as suspicious because they handle session cookies and start game processes. AltHive is open source, and the Windows installer is built by GitHub Actions from this repository. Only download from the official releases page, and avoid re-uploaded binaries from third-party sites.
+
+## **Q:** Where are my accounts stored?
+
+**A:** On Linux, AltHive uses standard XDG directories:
+
+- Data: `${XDG_DATA_HOME:-~/.local/share}/althive/` (`vault.json`, `library.json`, backups)
+- Config: `${XDG_CONFIG_HOME:-~/.config}/althive/` (`settings.json`)
+- Cache: `${XDG_CACHE_HOME:-~/.cache}/althive/`
+
+Set `ALTHIVE_DATA_DIR=/path/to/dir` to keep all application files in a custom folder. On Windows, files are stored under `%APPDATA%\AltHive` and `%LOCALAPPDATA%\AltHive`.
+
+## **Q:** I forgot my vault password. Can I recover it?
+
+**A:** No. The vault password encrypts your accounts locally and cannot be recovered. Keep backups of `vault.json` and exported encrypted backups in a safe place.
+
+## **Q:** Can I import accounts from Roblox Account Manager?
+
+**A:** Yes. AltHive imports plaintext legacy `AccountData.json` exports and its own encrypted backups. Legacy RAM-encrypted files are detected and rejected with an explicit error.
+
+## **Q:** Can I use AltHive on Windows or macOS?
+
+**A:** A Windows `.exe` installer is available on the Releases page. Linux is the primary and tested platform. macOS and Windows launcher paths exist in the code, but process monitoring returns empty results on non-Linux systems and those targets have not been runtime-validated.
+
+## **Q:** Can you get banned for using this?
+
+**A:** AltHive does not bypass platform safeguards or automate gameplay. Some games disallow alt accounts, so check the rules of the games you play.
+
+## **Q:** How do I report a bug or request a feature?
+
+**A:** Open an issue on the [Issues](https://github.com/ShervinBabaei2007/althive/issues) page. Include your platform, the steps to reproduce the problem, and any error message shown in the app.
+
+# Architecture
 
 ```text
 crates/althive-core/   Pure-Rust domain logic, persistence, Roblox client, launch/process integration, tests
@@ -29,65 +155,7 @@ docs/AUDIT.md          Reference source audit, feature decisions, license review
 
 Business logic lives in `althive-core` so it can be tested without a desktop runtime. The Tauri shell only exposes typed commands and minimal dialog permissions. The frontend calls those commands through `src/bridge.ts` and normalizes backend errors into structured codes and messages.
 
-Reference project analysis, feature dispositions, and architectural rationale are documented in [`docs/AUDIT.md`](docs/AUDIT.md).
-
-## Requirements
-
-- **Rust:** 1.92 or newer (workspace `rust-version`).
-- **Node.js:** 22.12 or newer (Node 24/26 also supported; Node 26.13 used for verification) with npm.
-- **Linux desktop libraries for Tauri 2:** `pkg-config`, `webkit2gtk-4.1`, `gtk+-3.0`, `libsoup-3.0`, and `dbus-1` development packages. On Debian/Ubuntu these typically come from `libwebkit2gtk-4.1-dev`, `libgtk-3-dev`, `libsoup-3.0-dev`, `libdbus-1-dev`, and `librsvg2-dev` (plus common Tauri build prerequisites such as a C compiler and `libssl-dev`).
-- **Optional runtime tools:** `wmctrl` for client-window listing/focusing; Sober or Vinegar (or a configured executable) for launching Roblox.
-
-## Installation and build
-
-Prebuilt installers (Windows `.exe`, Linux `.deb` and `.AppImage`) are attached to [GitHub Releases](https://github.com/ShervinBabaei2007/althive/releases).
-
-```bash
-npm install
-npm run build          # Type-check and build the frontend into dist/
-npm run tauri build    # Build the native desktop application and bundles
-```
-
-For development with hot reload:
-
-```bash
-npm run tauri dev
-```
-
-`npm run tauri dev` starts the Vite dev server on `http://127.0.0.1:1420` and launches the Tauri shell.
-
-The frontend alone can be validated without desktop libraries:
-
-```bash
-npm run typecheck
-npm run lint
-npm test
-npm run build
-```
-
-The native shell can be checked directly with:
-
-```bash
-cargo check -p althive
-```
-
-### Current validation status
-
-The core crate and frontend are fully implemented, linted, tested, and built in the development environment. Native compilation of `src-tauri` is blocked there because the Linux WebKit/GTK/soup/dbus development packages are not installed and cannot be installed without administrator access. See [`DEVELOPMENT.md`](DEVELOPMENT.md) for the exact verified checks, benchmark results, and remaining limitations.
-
-## Data locations and configuration
-
-On Linux, AltHive uses standard XDG directories:
-
-- Data: `${XDG_DATA_HOME:-~/.local/share}/althive/` (`vault.json`, `library.json`, backups)
-- Config: `${XDG_CONFIG_HOME:-~/.config}/althive/` (`settings.json`)
-- Cache: `${XDG_CACHE_HOME:-~/.cache}/althive/`
-
-Set `ALTHIVE_DATA_DIR=/path/to/dir` to root all application files under a custom directory. Vault, backup, library, and settings files are written atomically with owner-only permissions where supported.
-
-The vault password is required to create or unlock the vault; there is no device-identifier fallback or recovery key. Keep backups of `vault.json` and exported encrypted backups in a safe location.
-
-## Security summary
+# Security
 
 - Vault and encrypted backups use Argon2id (default 19 MiB, 2 iterations, 1 lane) and AES-256-GCM with a unique nonce per write and authenticated headers.
 - Account summaries never include session cookies; secrets are zeroized where practical and `Debug` output redacts tokens.
@@ -96,16 +164,13 @@ The vault password is required to create or unlock the vault; there is no device
 - All network calls go to documented Roblox API endpoints configured in one place; tests use local mock servers and synthetic accounts.
 - No telemetry, analytics, or external logging services are included.
 
-## Testing
+# Development and testing
 
 ```bash
 # Rust core
 cargo fmt --all -- --check
 cargo clippy -p althive-core --all-targets -- -D warnings
 cargo test -p althive-core
-
-# Optional reproducible release benchmark
-cargo run --release -p althive-core --example benchmark
 
 # Frontend
 npm run typecheck
@@ -114,14 +179,9 @@ npm test
 npm run build
 ```
 
-The core suite covers validation, legacy import, encrypted vault round-trips and recovery, Roblox API behavior through a mock HTTP server, launch URI generation, process parsing, window parsing, settings, library storage, and diagnostics. Frontend tests cover vault flows, account/game/backup/settings/diagnostics interactions, localization, and formatting.
+See [`DEVELOPMENT.md`](DEVELOPMENT.md) for verified checks, benchmark results, and remaining limitations.
 
-## Supported platforms
-
-- **Linux (primary):** Process monitoring (`/proc`), optional `wmctrl` window management, Sober/Vinegar/`xdg-open`/custom launcher detection.
-- **macOS and Windows:** Core domain logic and platform-specific launcher paths are implemented behind conditional compilation, but process monitoring returns empty results on non-Linux platforms and these targets have not been runtime-validated. The UI degrades gracefully using capability checks.
-
-## Credits and license
+# Credits and license
 
 AltHive is original software licensed under **GPL-3.0-or-later**; see [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE).
 
