@@ -47,6 +47,8 @@ vi.mock("./bridge", async (importOriginal) => {
       toggleFavorite: vi.fn(),
       recordRecent: vi.fn(),
       clearRecent: vi.fn(),
+      savePlace: vi.fn(),
+      removeSavedPlace: vi.fn(),
       getSettings: vi.fn(),
       updateSettings: vi.fn(),
       getCapabilities: vi.fn(),
@@ -89,6 +91,8 @@ const api = {
   toggleFavorite: mockOf("toggleFavorite"),
   recordRecent: mockOf("recordRecent"),
   clearRecent: mockOf("clearRecent"),
+  savePlace: mockOf("savePlace"),
+  removeSavedPlace: mockOf("removeSavedPlace"),
   getCapabilities: mockOf("getCapabilities"),
   getDiagnosticsText: mockOf("getDiagnosticsText"),
   exportDiagnostics: mockOf("exportDiagnostics"),
@@ -147,7 +151,7 @@ const secondAccount: AccountSummary = {
   stale: false,
 };
 
-const emptyLibrary: GameLibraryData = { favorites: [], recent: [] };
+const emptyLibrary: GameLibraryData = { favorites: [], recent: [], savedPlaces: [] };
 const gameLibA: LibraryGame = { universeId: 500, placeId: 201, name: "Alpha Fixture" };
 const gameLibB: LibraryGame = { universeId: 501, placeId: 202, name: "Beta Fixture" };
 const gameSummaryA: GameSummary = { ...gameLibA, playerCount: 1234, likePercentage: 87 };
@@ -215,6 +219,8 @@ beforeEach(() => {
   api.toggleFavorite.mockResolvedValue(true);
   api.recordRecent.mockResolvedValue(undefined);
   api.clearRecent.mockResolvedValue(undefined);
+  api.savePlace.mockResolvedValue(emptyLibrary);
+  api.removeSavedPlace.mockResolvedValue(emptyLibrary);
   api.getCapabilities.mockResolvedValue(capabilities);
   api.getDiagnosticsText.mockResolvedValue("AltHive 0.1.0\nPlatform: linux (x86_64)\n");
   api.exportDiagnostics.mockResolvedValue(undefined);
@@ -377,6 +383,54 @@ describe("accounts workspace", () => {
     expect(await screen.findByText("Account removed")).toBeInTheDocument();
   });
 
+  it("saves launched place IDs and joins saved places with one click", async () => {
+    const savedPlace = {
+      placeId: 1818,
+      name: "Crossroads",
+      icon: "data:image/png;base64,UE5H",
+    };
+    api.bootstrap.mockResolvedValue(
+      readyState({ settings: { ...defaultSettings, confirmBeforeLaunch: false } }),
+    );
+    api.getLibrary.mockResolvedValue({
+      favorites: [],
+      recent: [],
+      savedPlaces: [savedPlace],
+    });
+    api.savePlace.mockResolvedValue({
+      favorites: [],
+      recent: [],
+      savedPlaces: [savedPlace],
+    });
+    const user = userEvent.setup();
+    await renderReady();
+    await user.click(screen.getByRole("button", { name: "Accounts" }));
+    await screen.findByText(/@fixture_user/);
+
+    await user.click(screen.getByRole("button", { name: "Launch Main" }));
+    const launchDialog = openDialog();
+    await within(launchDialog).findByRole("heading", { name: "Launch as Main" });
+    expect(within(launchDialog).getByText("Crossroads")).toBeInTheDocument();
+
+    await user.click(within(launchDialog).getByRole("button", { name: "Use Crossroads" }));
+    expect(within(launchDialog).getByLabelText("Place ID")).toHaveValue("1818");
+
+    await user.click(within(launchDialog).getByRole("button", { name: "Join Crossroads" }));
+    await waitFor(() =>
+      expect(api.launchGame).toHaveBeenCalledWith(1001, {
+        kind: "place",
+        placeId: 1818,
+        jobId: null,
+      }),
+    );
+
+    await user.click(screen.getByRole("button", { name: "Launch Main" }));
+    const manualDialog = openDialog();
+    await user.type(within(manualDialog).getByLabelText("Place ID"), "999");
+    await user.click(within(manualDialog).getByRole("button", { name: "Launch Roblox" }));
+    await waitFor(() => expect(api.savePlace).toHaveBeenCalledWith(999));
+  });
+
   it("updates account health when validation reports an expired cookie", async () => {
     api.validateAccounts.mockResolvedValueOnce({
       accounts: [
@@ -450,7 +504,7 @@ describe("games workspace", () => {
     );
     api.getLibrary
       .mockResolvedValueOnce(emptyLibrary)
-      .mockResolvedValue({ favorites: [], recent: [gameLibB] });
+      .mockResolvedValue({ favorites: [], recent: [gameLibB], savedPlaces: [] });
     api.getServers.mockResolvedValue({
       servers: [serverFixture],
       nextPageCursor: null,
@@ -500,7 +554,7 @@ describe("games workspace", () => {
     api.searchGames.mockResolvedValue([gameSummaryA]);
     api.getLibrary
       .mockResolvedValueOnce(emptyLibrary)
-      .mockResolvedValue({ favorites: [gameLibA], recent: [] });
+      .mockResolvedValue({ favorites: [gameLibA], recent: [], savedPlaces: [] });
     const user = userEvent.setup();
     await renderReady();
 
@@ -712,7 +766,7 @@ describe("diagnostics workspace", () => {
 
 describe("dashboard workspace", () => {
   it("summarizes accounts, recent games, and quick navigation", async () => {
-    api.getLibrary.mockResolvedValue({ favorites: [], recent: [gameLibA] });
+    api.getLibrary.mockResolvedValue({ favorites: [], recent: [gameLibA], savedPlaces: [] });
     const user = userEvent.setup();
     await renderReady();
 

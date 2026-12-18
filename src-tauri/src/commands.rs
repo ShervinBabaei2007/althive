@@ -6,10 +6,11 @@ use althive_core::atomic_io;
 use althive_core::backup;
 use althive_core::diagnostics::{collect_report, export_report_text, CapabilityReport};
 use althive_core::launch::{build_launch_uri, detect_runner, launch_uri, LaunchTarget};
-use althive_core::library::{GameLibraryData, LibraryGame};
+use althive_core::library::{GameLibraryData, LibraryGame, SavedPlace};
 use althive_core::process::{self, RunningClient};
 use althive_core::roblox::{GameSummary, PrivateServerTarget, ServersPage};
 use althive_core::settings::AppSettings;
+use althive_core::validation;
 use althive_core::vault::{
     AccountValidationUpdate, ImportMode, ImportSummary, Vault, MAX_VAULT_BYTES,
 };
@@ -521,6 +522,40 @@ pub async fn record_recent(
 pub async fn clear_recent(state: State<'_, SharedState>) -> Result<(), CoreError> {
     let shared = shared_state(&state);
     run_blocking(move || shared.lock_library()?.clear_recent()).await
+}
+
+#[tauri::command]
+pub async fn save_place(
+    state: State<'_, SharedState>,
+    place_id: i64,
+) -> Result<GameLibraryData, CoreError> {
+    let shared = shared_state(&state);
+    let place_id = validation::validate_place_id(place_id)?;
+    // Metadata enrichment is best effort; the place ID is always saved.
+    let place = match shared.client.resolve_place(place_id).await {
+        Ok(details) => SavedPlace::new(details.place_id, &details.name, details.icon)?,
+        Err(_) => SavedPlace::new(place_id, &format!("Place {place_id}"), None)?,
+    };
+    run_blocking(move || {
+        let mut library = shared.lock_library()?;
+        library.save_place(place)?;
+        Ok(library.data().clone())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn remove_saved_place(
+    state: State<'_, SharedState>,
+    place_id: i64,
+) -> Result<GameLibraryData, CoreError> {
+    let shared = shared_state(&state);
+    run_blocking(move || {
+        let mut library = shared.lock_library()?;
+        library.remove_saved_place(place_id)?;
+        Ok(library.data().clone())
+    })
+    .await
 }
 
 #[tauri::command(async)]

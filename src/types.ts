@@ -110,9 +110,16 @@ export interface LibraryGame {
   name: string;
 }
 
+export interface SavedPlace {
+  placeId: number;
+  name: string;
+  icon: string | null;
+}
+
 export interface GameLibraryData {
   favorites: LibraryGame[];
   recent: LibraryGame[];
+  savedPlaces: SavedPlace[];
 }
 
 export type LaunchTarget =

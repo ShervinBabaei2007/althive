@@ -35,6 +35,7 @@ interface AccountsViewProps {
   accounts: AccountSummary[];
   library: GameLibraryData;
   onAccountsChange: (accounts: AccountSummary[]) => void;
+  onLibraryChange: (library: GameLibraryData) => void;
   onNotify: (kind: NotifyKind, message: string) => void;
   onLaunch: (request: LaunchRequest) => void;
 }
@@ -149,6 +150,7 @@ export function AccountsView({
   accounts,
   library,
   onAccountsChange,
+  onLibraryChange,
   onNotify,
   onLaunch,
 }: AccountsViewProps) {
@@ -408,6 +410,7 @@ export function AccountsView({
           account={launchAccount}
           library={library}
           onClose={() => setLaunchAccount(null)}
+          onLibraryChange={onLibraryChange}
           onLaunch={onLaunch}
         />
       ) : null}

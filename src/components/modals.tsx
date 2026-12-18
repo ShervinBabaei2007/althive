@@ -8,8 +8,9 @@ import type {
   GameLibraryData,
   LaunchRequest,
   LibraryGame,
+  SavedPlace,
 } from "../types";
-import { IconSearch } from "./icons";
+import { IconSearch, IconX } from "./icons";
 import { Modal, Notice, Spinner } from "./ui";
 
 interface AccountFormModalProps {
@@ -186,6 +187,7 @@ interface LaunchTargetModalProps {
   account: AccountSummary;
   library: GameLibraryData;
   onClose: () => void;
+  onLibraryChange: (library: GameLibraryData) => void;
   onLaunch: (request: LaunchRequest) => void;
 }
 
@@ -193,7 +195,13 @@ function gameKey(game: LibraryGame): string {
   return `${game.universeId}:${game.placeId}:${game.name}`;
 }
 
-export function LaunchTargetModal({ account, library, onClose, onLaunch }: LaunchTargetModalProps) {
+export function LaunchTargetModal({
+  account,
+  library,
+  onClose,
+  onLibraryChange,
+  onLaunch,
+}: LaunchTargetModalProps) {
   const { t } = useT();
   const formId = useId();
   const [mode, setMode] = useState<"place" | "private">("place");
@@ -221,6 +229,30 @@ export function LaunchTargetModal({ account, library, onClose, onLaunch }: Launc
     [savedGames, placeId],
   );
 
+  function rememberPlace(id: number) {
+    bridge
+      .savePlace(id)
+      .then(onLibraryChange)
+      .catch(() => undefined);
+  }
+
+  async function removeSaved(place: SavedPlace) {
+    try {
+      onLibraryChange(await bridge.removeSavedPlace(place.placeId));
+    } catch (caught) {
+      setError(describeError(caught, t));
+    }
+  }
+
+  function joinSaved(place: SavedPlace) {
+    onLaunch({
+      userId: account.userId,
+      target: { kind: "place", placeId: place.placeId, jobId: null },
+      game: { universeId: 0, placeId: place.placeId, name: place.name },
+    });
+    onClose();
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(null);
@@ -243,6 +275,7 @@ export function LaunchTargetModal({ account, library, onClose, onLaunch }: Launc
         target: { kind: "place", placeId: parsed, jobId: job ? job : null },
         game: matched,
       });
+      rememberPlace(parsed);
       onClose();
       return;
     }
@@ -322,6 +355,65 @@ export function LaunchTargetModal({ account, library, onClose, onLaunch }: Launc
 
         {mode === "place" ? (
           <>
+            {library.savedPlaces.length > 0 ? (
+              <div className="field">
+                <span className="field-label">{t("accounts.savedPlaces")}</span>
+                <ul className="grid max-h-52 grid-cols-1 gap-1.5 overflow-y-auto sm:grid-cols-2">
+                  {library.savedPlaces.map((place) => (
+                    <li
+                      key={place.placeId}
+                      className="flex items-center gap-1.5 rounded-lg border border-line px-2 py-1.5"
+                    >
+                      <button
+                        type="button"
+                        className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                        onClick={() => {
+                          setPlaceId(String(place.placeId));
+                          setError(null);
+                        }}
+                        aria-label={t("accounts.savedPlaceUse", { name: place.name })}
+                      >
+                        {place.icon ? (
+                          <img
+                            src={place.icon}
+                            alt=""
+                            className="h-8 w-8 shrink-0 rounded object-cover"
+                          />
+                        ) : (
+                          <span className="game-thumb h-8 w-8 text-xs" aria-hidden="true">
+                            {place.name.slice(0, 1) || "?"}
+                          </span>
+                        )}
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm font-medium">
+                            {place.name}
+                          </span>
+                          <span className="block truncate text-xs text-muted">
+                            {place.placeId}
+                          </span>
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-primary"
+                        onClick={() => joinSaved(place)}
+                        aria-label={t("accounts.savedPlaceJoin", { name: place.name })}
+                      >
+                        {t("games.join")}
+                      </button>
+                      <button
+                        type="button"
+                        className="chip-button"
+                        onClick={() => void removeSaved(place)}
+                        aria-label={t("accounts.savedPlaceRemove", { name: place.name })}
+                      >
+                        <IconX size={13} />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
             {savedGames.length > 0 ? (
               <div className="field">
                 <label className="field-label" htmlFor="launch-saved-game">

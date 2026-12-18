@@ -36,6 +36,8 @@ pub fn run() {
             commands::toggle_favorite,
             commands::record_recent,
             commands::clear_recent,
+            commands::save_place,
+            commands::remove_saved_place,
             commands::get_settings,
             commands::update_settings,
             commands::get_capabilities,

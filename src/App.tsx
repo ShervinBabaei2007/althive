@@ -58,7 +58,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   clientRefreshSeconds: 2,
 };
 
-const EMPTY_LIBRARY: GameLibraryData = { favorites: [], recent: [] };
+const EMPTY_LIBRARY: GameLibraryData = { favorites: [], recent: [], savedPlaces: [] };
 
 interface NavItem {
   key: ViewKey;
@@ -384,6 +384,7 @@ function AppContent({ onLanguageChange }: AppContentProps) {
             accounts={accounts}
             library={library}
             onAccountsChange={setAccounts}
+            onLibraryChange={setLibrary}
             onNotify={notify}
             onLaunch={requestLaunch}
           />

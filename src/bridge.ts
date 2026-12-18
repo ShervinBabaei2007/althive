@@ -97,6 +97,9 @@ export const bridge = {
   toggleFavorite: (game: LibraryGame) => call<boolean>("toggle_favorite", { game }),
   recordRecent: (game: LibraryGame) => call<void>("record_recent", { game }),
   clearRecent: () => call<void>("clear_recent"),
+  savePlace: (placeId: number) => call<GameLibraryData>("save_place", { placeId }),
+  removeSavedPlace: (placeId: number) =>
+    call<GameLibraryData>("remove_saved_place", { placeId }),
 
   getSettings: () => call<AppSettings>("get_settings"),
   updateSettings: (settings: AppSettings) =>
