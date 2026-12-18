@@ -1,0 +1,22 @@
+[package]
+name = "althive"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Local-first desktop workspace for managing Roblox accounts"
+
+[lib]
+name = "althive_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+althive-core = { path = "../crates/althive-core" }
+chrono.workspace = true
+serde.workspace = true
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+zeroize.workspace = true
