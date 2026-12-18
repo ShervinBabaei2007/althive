@@ -1,0 +1,21 @@
+# Rust build outputs
+/target/
+/src-tauri/target/
+/src-tauri/gen/
+
+# Frontend build outputs and dependencies
+node_modules/
+dist/
+coverage/
+
+# Extracted third-party reference sources and original archives
+/reference/
+/*.zip
+
+# Local environment and tooling
+.env
+.env.*
+*.log
+.DS_Store
+.vscode/
+.idea/

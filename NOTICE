@@ -1,0 +1,17 @@
+AltHive
+Copyright (C) 2026 AltHive contributors
+
+AltHive is free software licensed under the GNU General Public License v3.0 or later.
+See LICENSE for the full license text.
+
+AltHive is an original implementation inspired by the following open-source projects,
+all licensed under the GNU General Public License v3.0:
+
+- Roblox Account Manager by ic3w0lf22
+- Roblox Account Manager v4 by niccsprojects (continuation of ic3w0lf22's project)
+- Evanovar Roblox Account Manager by Evanovar
+
+No source code from these projects is included in AltHive. Their public account-data
+formats and Roblox API integration patterns were studied for interoperability.
+
+AltHive is not affiliated with or endorsed by Roblox Corporation.
