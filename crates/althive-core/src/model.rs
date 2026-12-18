@@ -296,8 +296,8 @@ fn legacy_fields<'de, D>(deserializer: D) -> Result<BTreeMap<String, String>, D:
 where
     D: Deserializer<'de>,
 {
-    let raw = Option::<BTreeMap<String, Option<String>>>::deserialize(deserializer)?
-        .unwrap_or_default();
+    let raw =
+        Option::<BTreeMap<String, Option<String>>>::deserialize(deserializer)?.unwrap_or_default();
     Ok(raw
         .into_iter()
         .map(|(key, value)| (key, value.unwrap_or_default()))
@@ -426,7 +426,10 @@ mod tests {
         assert_eq!(account.alias, "");
         assert_eq!(account.security_token, "synthetic-token-value-123456");
         assert_eq!(account.fields.get("Note").map(String::as_str), Some(""));
-        assert_eq!(account.fields.get("Rank").map(String::as_str), Some("Admin"));
+        assert_eq!(
+            account.fields.get("Rank").map(String::as_str),
+            Some("Admin")
+        );
         assert!(account.last_used_at.is_some());
         assert!(account.created_at.is_none());
         assert_eq!(account.health(), HealthStatus::Unchecked);

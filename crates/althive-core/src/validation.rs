@@ -83,9 +83,7 @@ pub fn normalize_username(raw: &str) -> Result<String, CoreError> {
 pub fn normalize_display_name(raw: &str) -> Result<String, CoreError> {
     let trimmed = raw.trim();
     if trimmed.chars().count() > MAX_DISPLAY_NAME_CHARS {
-        return Err(CoreError::InvalidInput(
-            "Display name is too long".into(),
-        ));
+        return Err(CoreError::InvalidInput("Display name is too long".into()));
     }
     if trimmed.chars().any(char::is_control) {
         return Err(CoreError::InvalidInput(
@@ -226,10 +224,7 @@ pub fn normalize_private_server_code(raw: &str) -> Result<String, CoreError> {
             "Private server code is too long".into(),
         ));
     }
-    if !trimmed
-        .bytes()
-        .all(|byte| (0x21..=0x7e).contains(&byte))
-    {
+    if !trimmed.bytes().all(|byte| (0x21..=0x7e).contains(&byte)) {
         return Err(CoreError::InvalidInput(
             "Private server code contains unsupported characters".into(),
         ));
@@ -263,9 +258,7 @@ pub fn normalize_runner_command(raw: &str) -> Result<Option<String>, CoreError> 
         return Ok(None);
     }
     if trimmed.chars().count() > MAX_RUNNER_COMMAND_CHARS {
-        return Err(CoreError::InvalidInput(
-            "Launcher path is too long".into(),
-        ));
+        return Err(CoreError::InvalidInput("Launcher path is too long".into()));
     }
     if trimmed.chars().any(char::is_control) {
         return Err(CoreError::InvalidInput(
@@ -311,10 +304,7 @@ mod tests {
 
     #[test]
     fn job_id_is_restricted_to_safe_characters() {
-        assert_eq!(
-            normalize_job_id(" 1234-abcd_EF ").unwrap(),
-            "1234-abcd_EF"
-        );
+        assert_eq!(normalize_job_id(" 1234-abcd_EF ").unwrap(), "1234-abcd_EF");
         assert!(normalize_job_id("job id").is_err());
         assert!(normalize_job_id("").is_err());
     }
