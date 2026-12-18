@@ -41,7 +41,7 @@ AltHive implementation is complete for the planned scope: pure-Rust core, React/
 | Tauri CLI config inspection | `npm run tauri -- info` | Config parsed; CSP/devUrl/framework detected |
 | Tauri shell Rust logic type-check | Temporary stub harness compiling `state.rs`/`commands.rs` against `althive-core` | Pass (not a substitute for full Tauri compilation) |
 
-Frontend build outputs: JS 310.97 kB (90.77 kB gzip), CSS 27.68 kB (6.58 kB gzip), `npm run build` wall time 3.92 s including type-check.
+Frontend build outputs: JS 310.97 kB (90.77 kB gzip), CSS 27.44 kB (6.51 kB gzip), `npm run build` wall time 3.92 s including type-check.
 
 ### Native shell blocker
 
@@ -71,7 +71,7 @@ Environment: Intel Core i7-14650HX (Linux 7.0.0-48-generic x86_64), Node 26.13.0
 
 Notes: Argon2id dominates vault create/unlock and backup operations (~27–30 ms per derivation), which is intentional memory-hard protection. Release benchmark example compilation from clean dependencies took 30.2 s. Process-scan time varies with the number of live `/proc` entries. The merge benchmark includes full encryption, fsync, and backup rotation.
 
-Optimizations applied during M7: vault save/encrypted export now serialize borrowed account slices instead of cloning secrets; merge import uses a `HashMap` user-ID index instead of repeated linear scans.
+Optimizations applied during M7: vault save/encrypted export now serialize borrowed account slices instead of cloning secrets; merge import uses a `HashMap` user-ID index instead of repeated linear scans; Tailwind source scanning is restricted to `index.html` and `src/**/*.{ts,tsx}` so docs and fixtures do not add unused CSS.
 
 ## Dependency and license audit
 
