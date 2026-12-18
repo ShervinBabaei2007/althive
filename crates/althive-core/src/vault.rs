@@ -948,7 +948,7 @@ mod tests {
             Err(CoreError::NotFound(_))
         ));
 
-        let timestamp = chrono::Utc.timestamp_opt(1_700_000_000, 0).unwrap();
+        let timestamp = chrono::DateTime::from_timestamp(1_700_000_000, 0).unwrap();
         let summary = vault.record_launch(42, timestamp).unwrap();
         assert_eq!(summary.last_used_at, Some(timestamp));
         assert!(matches!(
