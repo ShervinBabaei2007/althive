@@ -1,6 +1,6 @@
 # Development Status
 
-Last updated: 2026-12-17
+Last updated: 2026-12-18
 
 ## Current status
 
@@ -15,6 +15,7 @@ AltHive implementation is complete for the planned scope: pure-Rust core, React/
 5. **M5 — Frontend workspace:** Seven views (Dashboard, Accounts, Games and servers, Running clients, Backup and restore, Settings, Diagnostics), lock/create vault flow, shared accessible modals/components, en/de localization, dark/light/system themes, reduced motion, safe-delete confirmations, and keyboard-accessible navigation.
 6. **M6 — Tauri shell:** Shared app state, 27 IPC commands, strict CSP, dialog-only capability permissions, window configuration, generated amber/hive icons, and Tauri CLI script.
 7. **M7 — Verification and optimization:** Full Rust/frontend test and lint pass, release benchmark example, dependency/license inventory, documentation, and atomic commits.
+8. **M8 — Saved places and releases:** Place IDs entered in the launch dialog are saved (up to 20) with game name and icon as data URLs; GitHub Actions workflow builds Windows `.exe` and Linux packages on version tags.
 
 ## Architectural decisions
 
@@ -32,10 +33,10 @@ AltHive implementation is complete for the planned scope: pure-Rust core, React/
 | --- | --- | --- |
 | Rust format | `cargo fmt --all -- --check` | Pass |
 | Rust lint | `cargo clippy -p althive-core --all-targets -- -D warnings` | Pass |
-| Rust tests | `cargo test -p althive-core` | 65 passed, 0 failed |
+| Rust tests | `cargo test -p althive-core` | 69 passed, 0 failed |
 | TypeScript | `npm run typecheck` | Pass |
 | ESLint | `npm run lint` | Pass |
-| Frontend tests | `npm test` | 27 passed across 3 files |
+| Frontend tests | `npm test` | 28 passed across 3 files |
 | Frontend production build | `npm run build` | Pass |
 | npm vulnerability audit | `npm audit --audit-level=high` | 0 vulnerabilities |
 | Tauri CLI config inspection | `npm run tauri -- info` | Config parsed; CSP/devUrl/framework detected |

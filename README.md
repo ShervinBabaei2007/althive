@@ -10,6 +10,7 @@ AltHive is a local-first, open-source desktop workspace for managing Roblox acco
 - **Account management:** Add accounts with validated Roblox session cookies, edit aliases/descriptions/groups, filter and search, remove, and track validation health and staleness.
 - **Validation and import/export:** Batch cookie validation with retry-bounded requests, encrypted backups, merge/replace restore, and import of plaintext legacy `AccountData.json` exports.
 - **Games and servers:** Search Roblox games, browse public servers with pagination, join servers, and keep a bounded local favorites/recent library.
+- **Saved places:** Manually entered place IDs are saved (up to 20) with the game name and icon, so they can be joined again with one click.
 - **Supported client launching:** Launch installed clients through Sober, Vinegar, `xdg-open`, a user-configured executable, or platform-native openers using documented `roblox-player:` URIs.
 - **Running clients:** Linux `/proc` scanning for Roblox-compatible processes with CPU and memory usage, plus optional `wmctrl` window listing and focusing.
 - **Preferences, themes, and localization:** Dark/light/system themes, amber accent palette, reduced-motion support, English and German translations, and persisted validated settings.
@@ -38,6 +39,8 @@ Reference project analysis, feature dispositions, and architectural rationale ar
 - **Optional runtime tools:** `wmctrl` for client-window listing/focusing; Sober or Vinegar (or a configured executable) for launching Roblox.
 
 ## Installation and build
+
+Prebuilt installers (Windows `.exe`, Linux `.deb` and `.AppImage`) are attached to [GitHub Releases](https://github.com/ShervinBabaei2007/althive/releases).
 
 ```bash
 npm install
