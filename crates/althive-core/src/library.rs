@@ -9,7 +9,9 @@ use crate::roblox::GameSummary;
 
 pub const MAX_FAVORITES: usize = 100;
 pub const MAX_RECENT_GAMES: usize = 12;
+pub const MAX_SAVED_PLACES: usize = 20;
 const MAX_GAME_NAME_CHARS: usize = 200;
+const MAX_ICON_DATA_URL_LEN: usize = 512 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -54,11 +56,44 @@ impl LibraryGame {
     }
 }
 
+/// A place ID launched manually, kept as a one-click shortcut with its icon.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedPlace {
+    pub place_id: i64,
+    pub name: String,
+    #[serde(default)]
+    pub icon: Option<String>,
+}
+
+impl SavedPlace {
+    pub fn new(place_id: i64, name: &str, icon: Option<String>) -> Result<Self, CoreError> {
+        let place_id = crate::validation::validate_place_id(place_id)?;
+        let cleaned: String = name
+            .trim()
+            .chars()
+            .filter(|character| !character.is_control())
+            .take(MAX_GAME_NAME_CHARS)
+            .collect();
+        let name = if cleaned.trim().is_empty() {
+            format!("Place {place_id}")
+        } else {
+            cleaned.trim().to_string()
+        };
+        Ok(Self {
+            place_id,
+            name,
+            icon: sanitize_icon(icon),
+        })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase", default)]
 pub struct GameLibraryData {
     pub favorites: Vec<LibraryGame>,
     pub recent: Vec<LibraryGame>,
+    pub saved_places: Vec<SavedPlace>,
 }
 
 pub struct GameLibrary {
@@ -130,6 +165,27 @@ impl GameLibrary {
         self.save()
     }
 
+    /// Adds or refreshes a saved place; the list keeps the newest {MAX_SAVED_PLACES} entries.
+    pub fn save_place(&mut self, place: SavedPlace) -> Result<(), CoreError> {
+        self.data
+            .saved_places
+            .retain(|candidate| candidate.place_id != place.place_id);
+        self.data.saved_places.insert(0, place);
+        self.data.saved_places.truncate(MAX_SAVED_PLACES);
+        self.save()
+    }
+
+    pub fn remove_saved_place(&mut self, place_id: i64) -> Result<(), CoreError> {
+        let before = self.data.saved_places.len();
+        self.data
+            .saved_places
+            .retain(|candidate| candidate.place_id != place_id);
+        if self.data.saved_places.len() == before {
+            return Ok(());
+        }
+        self.save()
+    }
+
     fn save(&mut self) -> Result<(), CoreError> {
         let bytes = serde_json::to_vec_pretty(&self.data)
             .map_err(|_| CoreError::Storage("Failed to serialize the game library".into()))?;
@@ -168,8 +224,38 @@ fn read_library(path: &Path) -> Result<GameLibraryData, CoreError> {
         .filter(|game| seen_recent.insert(unique_key(game)))
         .take(MAX_RECENT_GAMES)
         .collect();
+    let mut seen_places = std::collections::HashSet::new();
+    let saved_places = raw
+        .saved_places
+        .into_iter()
+        .filter_map(|place| SavedPlace::new(place.place_id, &place.name, place.icon).ok())
+        .filter(|place| seen_places.insert(place.place_id))
+        .take(MAX_SAVED_PLACES)
+        .collect();
 
-    Ok(GameLibraryData { favorites, recent })
+    Ok(GameLibraryData {
+        favorites,
+        recent,
+        saved_places,
+    })
+}
+
+fn sanitize_icon(icon: Option<String>) -> Option<String> {
+    let icon = icon?;
+    if icon.len() > MAX_ICON_DATA_URL_LEN {
+        return None;
+    }
+    let payload = icon
+        .strip_prefix("data:image/png;base64,")
+        .or_else(|| icon.strip_prefix("data:image/jpeg;base64,"))?;
+    if payload.is_empty()
+        || !payload
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'/' | b'='))
+    {
+        return None;
+    }
+    Some(icon)
 }
 
 fn sanitize_loaded(game: LibraryGame) -> Result<LibraryGame, CoreError> {
@@ -217,6 +303,75 @@ mod tests {
 
         let reloaded = GameLibrary::load(&path).unwrap();
         assert_eq!(reloaded.data().recent[0].universe_id, 5);
+    }
+
+    #[test]
+    fn saved_places_are_bounded_deduplicated_and_removable() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("library.json");
+        let mut library = GameLibrary::load(&path).unwrap();
+
+        for index in 0..25 {
+            let place = SavedPlace::new(
+                1000 + index,
+                &format!("Place {index}"),
+                Some("data:image/png;base64,UE5H".into()),
+            )
+            .unwrap();
+            library.save_place(place).unwrap();
+        }
+        assert_eq!(library.data().saved_places.len(), MAX_SAVED_PLACES);
+        assert_eq!(library.data().saved_places[0].place_id, 1024);
+
+        // Saving an existing place refreshes it at the front without duplicating it.
+        library
+            .save_place(SavedPlace::new(1010, "Renamed", None).unwrap())
+            .unwrap();
+        assert_eq!(library.data().saved_places.len(), MAX_SAVED_PLACES);
+        assert_eq!(library.data().saved_places[0].place_id, 1010);
+        assert_eq!(library.data().saved_places[0].name, "Renamed");
+
+        library.remove_saved_place(1024).unwrap();
+        assert_eq!(library.data().saved_places.len(), MAX_SAVED_PLACES - 1);
+        library.remove_saved_place(424242).unwrap();
+        assert_eq!(library.data().saved_places.len(), MAX_SAVED_PLACES - 1);
+
+        let reloaded = GameLibrary::load(&path).unwrap();
+        assert_eq!(reloaded.data().saved_places[0].place_id, 1010);
+        assert!(reloaded
+            .data()
+            .saved_places
+            .iter()
+            .all(|place| place.place_id != 1024));
+    }
+
+    #[test]
+    fn saved_place_validation_sanitizes_name_and_icon() {
+        let fallback = SavedPlace::new(1818, "  ", None).unwrap();
+        assert_eq!(fallback.name, "Place 1818");
+        let cleaned = SavedPlace::new(1818, "  Name\u{0007}  ", None).unwrap();
+        assert_eq!(cleaned.name, "Name");
+        assert!(matches!(
+            SavedPlace::new(0, "Bad", None),
+            Err(CoreError::InvalidInput(_))
+        ));
+
+        let bad_scheme =
+            SavedPlace::new(1, "Place", Some("https://example.com/icon.png".into())).unwrap();
+        assert_eq!(bad_scheme.icon, None);
+        let bad_payload =
+            SavedPlace::new(1, "Place", Some("data:image/png;base64,not valid!".into())).unwrap();
+        assert_eq!(bad_payload.icon, None);
+        let too_long = SavedPlace::new(
+            1,
+            "Place",
+            Some(format!(
+                "data:image/png;base64,{}",
+                "A".repeat(MAX_ICON_DATA_URL_LEN)
+            )),
+        )
+        .unwrap();
+        assert_eq!(too_long.icon, None);
     }
 
     #[test]
