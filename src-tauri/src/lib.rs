@@ -1,0 +1,46 @@
+mod commands;
+mod state;
+
+use state::AppState;
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            let state = AppState::initialize()?;
+            app.manage(state);
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::bootstrap,
+            commands::create_vault,
+            commands::unlock_vault,
+            commands::lock_vault,
+            commands::list_accounts,
+            commands::add_account,
+            commands::update_account,
+            commands::remove_account,
+            commands::validate_accounts,
+            commands::import_accounts,
+            commands::export_backup,
+            commands::search_games,
+            commands::get_servers,
+            commands::resolve_private_link,
+            commands::launch_game,
+            commands::scan_clients,
+            commands::list_windows,
+            commands::focus_window,
+            commands::get_library,
+            commands::toggle_favorite,
+            commands::record_recent,
+            commands::clear_recent,
+            commands::get_settings,
+            commands::update_settings,
+            commands::get_capabilities,
+            commands::get_diagnostics_text,
+            commands::export_diagnostics
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running AltHive");
+}
