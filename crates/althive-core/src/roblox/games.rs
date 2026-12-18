@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 
+use base64::Engine as _;
 use reqwest::Method;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -12,6 +13,8 @@ use crate::validation;
 const MAX_GAMES: usize = 60;
 const MAX_SEARCH_PAGE_CURSOR: usize = 1_024;
 const PRESENCE_BATCH_SIZE: usize = 100;
+const MAX_ICON_BYTES: usize = 256 * 1024;
+const ICON_SIZE: &str = "128x128";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -59,6 +62,16 @@ pub struct UserPresence {
 pub struct PrivateServerTarget {
     pub place_id: i64,
     pub link_code: String,
+}
+
+/// Game metadata for a place ID, including a cached icon as a data URL.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlaceDetails {
+    pub place_id: i64,
+    pub universe_id: i64,
+    pub name: String,
+    pub icon: Option<String>,
 }
 
 impl RobloxClient {
@@ -112,6 +125,92 @@ impl RobloxClient {
         }
 
         Ok(games)
+    }
+
+    /// Resolves a place ID to its game name and icon for saved-place shortcuts.
+    pub async fn resolve_place(&self, place_id: i64) -> Result<PlaceDetails, CoreError> {
+        let place_id = validation::validate_place_id(place_id)?;
+        let universe_url = format!(
+            "{}/universes/v1/places/{place_id}/universe",
+            self.endpoints.apis
+        );
+        let response = self
+            .send_checked(Method::GET, &universe_url, &[], None)
+            .await?;
+        let body: Value = read_json(response).await?;
+        let universe_id = i64_field(&body, &["universeId"])
+            .filter(|id| *id > 0)
+            .ok_or_else(|| {
+                CoreError::Parse("Roblox did not return a game for this place".into())
+            })?;
+
+        let details_url = format!(
+            "{}/v1/games?universeIds={universe_id}",
+            self.endpoints.games
+        );
+        let response = self
+            .send_checked(Method::GET, &details_url, &[], None)
+            .await?;
+        let body: Value = read_json(response).await?;
+        let name = body
+            .get("data")
+            .and_then(Value::as_array)
+            .and_then(|items| items.first())
+            .and_then(|item| optional_text(item, "name", 200))
+            .unwrap_or_else(|| format!("Place {place_id}"));
+        let icon = self.fetch_game_icon(universe_id).await.unwrap_or(None);
+
+        Ok(PlaceDetails {
+            place_id,
+            universe_id,
+            name,
+            icon,
+        })
+    }
+
+    async fn fetch_game_icon(&self, universe_id: i64) -> Result<Option<String>, CoreError> {
+        let url = format!(
+            "{}/v1/games/icons?universeIds={universe_id}&returnPolicy=PlaceHolder&size={ICON_SIZE}&format=Png&isCircular=false",
+            self.endpoints.thumbnails
+        );
+        let response = self.send_checked(Method::GET, &url, &[], None).await?;
+        let body: Value = read_json(response).await?;
+        let Some(image_url) = body
+            .get("data")
+            .and_then(Value::as_array)
+            .and_then(|items| items.first())
+            .and_then(|item| item.get("imageUrl"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|url| is_allowed_thumbnail_url(url, &self.endpoints.thumbnails))
+        else {
+            return Ok(None);
+        };
+
+        let response = self.send_checked(Method::GET, image_url, &[], None).await?;
+        let mime = response
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .map(|value| {
+                value
+                    .split(';')
+                    .next()
+                    .unwrap_or("")
+                    .trim()
+                    .to_ascii_lowercase()
+            });
+        let mime = match mime.as_deref() {
+            Some("image/png") => "image/png",
+            Some("image/jpeg") => "image/jpeg",
+            _ => return Ok(None),
+        };
+        let bytes = read_bytes_limited(response, MAX_ICON_BYTES).await?;
+        if bytes.is_empty() {
+            return Ok(None);
+        }
+        let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
+        Ok(Some(format!("data:{mime};base64,{encoded}")))
     }
 
     /// Returns the root place ID for a universe from the public games API.
@@ -390,6 +489,45 @@ fn cookie_headers(token: Option<&str>) -> Result<Vec<(&'static str, String)>, Co
     }
 }
 
+fn is_allowed_thumbnail_url(url: &str, thumbnail_base: &str) -> bool {
+    if !thumbnail_base.is_empty() && url.starts_with(thumbnail_base) {
+        return true;
+    }
+    let Some(rest) = url.strip_prefix("https://") else {
+        return false;
+    };
+    let host = rest
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let host = host.split(':').next().unwrap_or("");
+    host == "rbxcdn.com"
+        || host.ends_with(".rbxcdn.com")
+        || host == "roblox.com"
+        || host.ends_with(".roblox.com")
+}
+
+async fn read_bytes_limited(
+    mut response: reqwest::Response,
+    max_bytes: usize,
+) -> Result<Vec<u8>, CoreError> {
+    let mut body = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|_| CoreError::Network("Failed to read the response from Roblox".into()))?
+    {
+        if body.len() + chunk.len() > max_bytes {
+            return Err(CoreError::Parse(
+                "Roblox returned an unexpectedly large response".into(),
+            ));
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(body)
+}
+
 fn optional_text(value: &Value, key: &str, max_chars: usize) -> Option<String> {
     let text = value.get(key).and_then(Value::as_str)?.trim();
     if text.is_empty() {
@@ -530,7 +668,8 @@ mod tests {
                 auth: base.clone(),
                 games: base.clone(),
                 apis: base.clone(),
-                presence: base,
+                presence: base.clone(),
+                thumbnails: base,
             })
             .retry_delay(Duration::from_millis(1))
             .build()
@@ -689,6 +828,57 @@ mod tests {
         assert!(requests[1]
             .body
             .contains(r#""linkId":"synthetic-link-code""#));
+    }
+
+    #[tokio::test]
+    async fn resolves_place_with_icon_data_url() {
+        let server = MockServer::start(|request| match request.path.as_str() {
+            "/universes/v1/places/1818/universe" => MockResponse::json(r#"{"universeId": 42}"#),
+            "/v1/games?universeIds=42" => {
+                MockResponse::json(r#"{"data":[{"rootPlaceId":1818,"name":"  Crossroads  "}]}"#)
+            }
+            "/v1/games/icons?universeIds=42&returnPolicy=PlaceHolder&size=128x128&format=Png&isCircular=false" => {
+                let host = request.headers.get("host").cloned().unwrap_or_default();
+                MockResponse::json(format!(
+                    r#"{{"data":[{{"imageUrl":"http://{host}/icon.png"}}]}}"#
+                ))
+            }
+            "/icon.png" => MockResponse {
+                status: 200,
+                headers: vec![("Content-Type".into(), "image/png".into())],
+                body: "PNGDATA".into(),
+            },
+            _ => MockResponse::empty(404),
+        })
+        .await;
+        let client = client_for(&server);
+        let details = client.resolve_place(1818).await.unwrap();
+        assert_eq!(details.place_id, 1818);
+        assert_eq!(details.universe_id, 42);
+        assert_eq!(details.name, "Crossroads");
+        assert_eq!(
+            details.icon.as_deref(),
+            Some("data:image/png;base64,UE5HREFUQQ==")
+        );
+    }
+
+    #[tokio::test]
+    async fn place_resolution_rejects_untrusted_icon_urls() {
+        let server = MockServer::start(|request| match request.path.as_str() {
+            "/universes/v1/places/99/universe" => MockResponse::json(r#"{"universeId": 7}"#),
+            "/v1/games?universeIds=7" => {
+                MockResponse::json(r#"{"data":[{"rootPlaceId":99,"name":""}]}"#)
+            }
+            "/v1/games/icons?universeIds=7&returnPolicy=PlaceHolder&size=128x128&format=Png&isCircular=false" => {
+                MockResponse::json(r#"{"data":[{"imageUrl":"http://evil.example/icon.png"}]}"#)
+            }
+            _ => MockResponse::empty(404),
+        })
+        .await;
+        let client = client_for(&server);
+        let details = client.resolve_place(99).await.unwrap();
+        assert_eq!(details.name, "Place 99");
+        assert_eq!(details.icon, None);
     }
 
     #[test]

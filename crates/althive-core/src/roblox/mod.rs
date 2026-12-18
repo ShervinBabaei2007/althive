@@ -12,7 +12,9 @@ use serde::de::DeserializeOwned;
 use crate::error::CoreError;
 
 pub use auth::AuthenticatedUser;
-pub use games::{GameSummary, PrivateServerTarget, ServerInfo, ServersPage, UserPresence};
+pub use games::{
+    GameSummary, PlaceDetails, PrivateServerTarget, ServerInfo, ServersPage, UserPresence,
+};
 
 pub const DEFAULT_USER_AGENT: &str = concat!("AltHive/", env!("CARGO_PKG_VERSION"));
 const MAX_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
@@ -29,6 +31,7 @@ pub struct RobloxEndpoints {
     pub games: String,
     pub apis: String,
     pub presence: String,
+    pub thumbnails: String,
 }
 
 impl Default for RobloxEndpoints {
@@ -40,6 +43,7 @@ impl Default for RobloxEndpoints {
             games: "https://games.roblox.com".into(),
             apis: "https://apis.roblox.com".into(),
             presence: "https://presence.roblox.com".into(),
+            thumbnails: "https://thumbnails.roblox.com".into(),
         }
     }
 }
@@ -308,7 +312,8 @@ mod tests {
             auth: base.clone(),
             games: base.clone(),
             apis: base.clone(),
-            presence: base,
+            presence: base.clone(),
+            thumbnails: base,
         }
     }
 }

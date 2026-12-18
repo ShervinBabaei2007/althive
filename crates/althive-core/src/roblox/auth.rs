@@ -210,7 +210,8 @@ mod tests {
                 auth: base.clone(),
                 games: base.clone(),
                 apis: base.clone(),
-                presence: base,
+                presence: base.clone(),
+                thumbnails: base,
             })
             .retry_delay(Duration::from_millis(1))
             .build()
