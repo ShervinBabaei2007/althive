@@ -73,14 +73,14 @@ Each codebase was inspected for architecture, feature set, data formats, securit
 | Feature | Reference coverage | AltHive decision |
 | --- | --- | --- |
 | Account list, add, edit, remove | All three | **Reimplemented** in Rust core + React UI with strict validation. |
-| Account groups / organization | All three | **Improved:** group names with validation, sorting/filtering, quick move; no drag-and-drop dependency. |
+| Account groups / organization | All three | **Improved:** validated group names, search, and group filtering in the accounts view. |
 | Secure local credential storage | v4 encrypted vault, legacy encrypted/DPAPI, Evanovar AES-GCM | **Reimplemented:** Argon2id + AES-256-GCM envelope with authenticated headers, zeroized keys, atomic writes + `.bak` recovery. Password is mandatory to unlock; no device-identifier pseudo-secrets. |
 | Account session validation | All three | **Improved:** bounded retry/backoff, redacted errors, explicit `Valid` / `Expired` / `Unchecked` health states. |
-| Account health indicators | v4 stale-day dots, Evanovar presence | **Retained/improved:** local staleness indicators plus presence lookup. |
+| Account health indicators | v4 stale-day dots, Evanovar presence | **Retained/improved:** local health and staleness indicators; presence lookup is implemented in the core client but not yet surfaced in the UI. |
 | Account import | Legacy `AccountData.json`, v4 imports | **Retained/improved:** import AltHive backups and legacy plaintext `AccountData.json`, tolerate nullable fields and C# timestamps, deduplicate by user ID with a summary. |
 | Backup / restore | v4 `.bak`, Evanovar encrypted backups | **Improved:** encrypted backup export (Argon2id + AES-GCM), restore with merge/replace modes, automatic vault `.bak` rotation. |
 | Game search and browsing | Legacy/v4/Evanovar search APIs | **Reimplemented:** Roblox search API with tolerant parsing, favorites, and recent games persisted locally. |
-| Server list browsing | v4/legacy public & VIP servers | **Reimplemented:** public server list with pagination; copy job ID; no region probing feature. |
+| Server list browsing | v4/legacy public & VIP servers | **Reimplemented:** public server list with pagination and direct join; no region probing feature. |
 | Favorites and recent activity | All three | **Retained:** local `library.json` store with bounded recent history. |
 | Supported client launching | All three (Windows/macOS) | **Reimplemented for Linux first:** build `roblox-player:` URIs and launch through a detected runner (`sober`, `vinegar`, `xdg-open`) or a user-configured command. Cross-platform capability reporting with graceful degradation. |
 | Running-client monitoring | Legacy/v4/Evanovar | **Reimplemented:** `/proc` scanning on Linux with CPU/memory metrics, launched-process tracking, and graceful empty results on unsupported platforms. |
@@ -89,7 +89,7 @@ Each codebase was inspected for architecture, feature set, data formats, securit
 | Themes and accessibility | v4 theme editor, Evanovar themes | **Consolidated:** system/dark/light themes, amber accent palette, reduced-motion support, keyboard-accessible navigation and focus styles. |
 | Localization | v4 (en/de), others English | **Retained:** lightweight typed dictionary for English and German with locale persistence. |
 | Diagnostics | All three (v4 detailed diagnostics) | **Reimplemented:** capability report, environment summary, sanitized diagnostics export (no cookies or account identifiers). |
-| Error reporting | Message boxes / logs | **Improved:** structured error codes in Rust, user-facing messages in UI, local log ring buffer with redaction; no telemetry. |
+| Error reporting | Message boxes / logs | **Improved:** structured error codes in Rust, translated inline notices in the UI, and redacted error messages; no persistent log files or telemetry. |
 | Multiple simultaneous clients | v4/legacy/Evanovar (safeguard workarounds) | **Removed:** not implemented; uses only documented launch behavior. |
 | Botting / auto-rejoin / AFK | v4/Evanovar | **Removed:** facilitates artificial engagement. |
 | Built-in browser automation / quick login | v4/legacy/Evanovar | **Removed:** unnecessary Selenium/WebView automation and credential exposure. |
