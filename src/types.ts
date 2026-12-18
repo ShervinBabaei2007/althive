@@ -1,0 +1,154 @@
+export type ViewKey =
+  | "dashboard"
+  | "accounts"
+  | "games"
+  | "clients"
+  | "backup"
+  | "settings"
+  | "diagnostics";
+
+export type HealthStatus = "unchecked" | "healthy" | "expired";
+
+export interface AccountSummary {
+  userId: number;
+  username: string;
+  displayName: string;
+  alias: string;
+  description: string;
+  group: string;
+  valid: boolean;
+  health: HealthStatus;
+  lastUsedAt: string | null;
+  lastValidatedAt: string | null;
+  stale: boolean;
+}
+
+export interface AccountInput {
+  securityToken: string;
+  alias: string;
+  description: string;
+  group: string;
+}
+
+export interface AccountPatch {
+  alias: string;
+  description: string;
+  group: string;
+}
+
+export type ThemePreference = "system" | "dark" | "light";
+
+export interface AppSettings {
+  theme: ThemePreference;
+  language: string;
+  launcherCommand: string;
+  confirmBeforeLaunch: boolean;
+  reducedMotion: boolean;
+  clientRefreshSeconds: number;
+}
+
+export interface CapabilityReport {
+  appVersion: string;
+  platform: string;
+  arch: string;
+  processMonitoring: boolean;
+  windowManagement: boolean;
+  launcherKind: string | null;
+  vaultInitialized: boolean;
+}
+
+export interface BootstrapState {
+  vaultExists: boolean;
+  unlocked: boolean;
+  settings: AppSettings;
+  capabilities: CapabilityReport;
+}
+
+export interface GameSummary {
+  universeId: number;
+  placeId: number;
+  name: string;
+  playerCount: number;
+  likePercentage: number | null;
+}
+
+export interface ServerInfo {
+  id: string;
+  playing: number;
+  maxPlayers: number;
+  fps: number | null;
+  ping: number | null;
+  name: string | null;
+}
+
+export interface ServersPage {
+  servers: ServerInfo[];
+  nextPageCursor: string | null;
+}
+
+export interface PrivateServerTarget {
+  placeId: number;
+  linkCode: string;
+}
+
+export interface RunningClient {
+  pid: number;
+  name: string;
+  cpuPercent: number | null;
+  memoryBytes: number;
+}
+
+export interface ClientWindow {
+  id: string;
+  pid: number;
+  title: string;
+}
+
+export interface LibraryGame {
+  universeId: number;
+  placeId: number;
+  name: string;
+}
+
+export interface GameLibraryData {
+  favorites: LibraryGame[];
+  recent: LibraryGame[];
+}
+
+export type LaunchTarget =
+  | { kind: "place"; placeId: number; jobId?: string | null }
+  | { kind: "private"; placeId: number; linkCode: string };
+
+export interface LaunchRequest {
+  userId: number;
+  target: LaunchTarget;
+  game?: LibraryGame;
+  label?: string;
+}
+
+export interface ValidationFailure {
+  userId: number;
+  message: string;
+}
+
+export interface ValidationBatchResult {
+  accounts: AccountSummary[];
+  failures: ValidationFailure[];
+}
+
+export interface ImportSummary {
+  total: number;
+  added: number;
+  replaced: number;
+  skipped: number;
+}
+
+export interface ImportResult {
+  accounts: AccountSummary[];
+  summary: ImportSummary;
+}
+
+export interface LaunchResult {
+  pid: number;
+  account: AccountSummary;
+}
