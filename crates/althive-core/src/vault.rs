@@ -307,6 +307,36 @@ impl Vault {
         Ok(self.accounts[index].summary(Utc::now()))
     }
 
+    pub fn ensure_tracker_for(&mut self, user_id: i64) -> Result<String, CoreError> {
+        let index = self
+            .accounts
+            .iter()
+            .position(|account| account.user_id == user_id)
+            .ok_or_else(|| CoreError::NotFound("Account not found".into()))?;
+        let was_empty = self.accounts[index].browser_tracker_id.is_empty();
+        let tracker = self.accounts[index].ensure_tracker_id();
+        if was_empty {
+            self.save()?;
+        }
+        Ok(tracker)
+    }
+
+    pub fn record_launch(
+        &mut self,
+        user_id: i64,
+        timestamp: chrono::DateTime<Utc>,
+    ) -> Result<AccountSummary, CoreError> {
+        let index = self
+            .accounts
+            .iter()
+            .position(|account| account.user_id == user_id)
+            .ok_or_else(|| CoreError::NotFound("Account not found".into()))?;
+        self.accounts[index].touch_launch(timestamp);
+        let summary = self.accounts[index].summary(timestamp);
+        self.save()?;
+        Ok(summary)
+    }
+
     pub fn remove_account(&mut self, user_id: i64) -> Result<bool, CoreError> {
         let before = self.accounts.len();
         self.accounts.retain(|account| account.user_id != user_id);
@@ -900,5 +930,34 @@ mod tests {
         let bytes = encrypt_accounts_with_password(&[], "strong-password-1", cheap_kdf()).unwrap();
         assert!(is_envelope_candidate(&bytes));
         assert!(!is_envelope_candidate(br#"[{"UserID": 1}]"#));
+    }
+
+    #[test]
+    fn launch_bookkeeping_persists_tracker_and_last_launched() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vault.json");
+        let mut vault = Vault::create_with_config(&path, "strong-password-1", cheap_kdf()).unwrap();
+        vault
+            .upsert_validated(synthetic_account(42, "Player", "synthetic-token-42"))
+            .unwrap();
+        let tracker = vault.ensure_tracker_for(42).unwrap();
+        assert!(!tracker.is_empty());
+        assert_eq!(vault.ensure_tracker_for(42).unwrap(), tracker);
+        assert!(matches!(
+            vault.ensure_tracker_for(999),
+            Err(CoreError::NotFound(_))
+        ));
+
+        let timestamp = chrono::Utc.timestamp_opt(1_700_000_000, 0).unwrap();
+        let summary = vault.record_launch(42, timestamp).unwrap();
+        assert_eq!(summary.last_used_at, Some(timestamp));
+        assert!(matches!(
+            vault.record_launch(999, timestamp),
+            Err(CoreError::NotFound(_))
+        ));
+
+        let reopened = Vault::open(&path, "strong-password-1").unwrap();
+        assert_eq!(reopened.find(42).unwrap().browser_tracker_id, tracker);
+        assert_eq!(reopened.find(42).unwrap().last_used_at, Some(timestamp));
     }
 }

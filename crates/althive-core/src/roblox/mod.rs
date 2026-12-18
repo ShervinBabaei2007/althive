@@ -1,7 +1,7 @@
 mod auth;
 mod games;
 #[cfg(test)]
-mod mock_server;
+pub(crate) mod mock_server;
 
 use std::time::Duration;
 
