@@ -47,15 +47,15 @@ describe("i18n", () => {
     const t = (key: Parameters<typeof translate>[1], params?: Record<string, string | number>) =>
       translate("en", key, params);
     expect(describeError(new BridgeError("VAULT_AUTH_FAILED", "raw"), t)).toBe(
-      "Incorrect password or damaged vault.",
+      "That password is not right. Try again.",
     );
     expect(describeError(new BridgeError("NO_LAUNCHER", "raw"), t)).toContain("Sober or Vinegar");
     expect(describeError(new Error("unexpected"), t)).toBe(
-      "The operation could not be completed.",
+      "Something went wrong. Try again.",
     );
     expect(describeError(new BridgeError("UNMAPPED_CODE", "friendly detail"), t)).toBe(
       "friendly detail",
     );
-    expect(describeError("not an error", t)).toBe("The operation could not be completed.");
+    expect(describeError("not an error", t)).toBe("Something went wrong. Try again.");
   });
 });

@@ -34,6 +34,7 @@ type NotifyKind = "success" | "error" | "info";
 interface AccountsViewProps {
   accounts: AccountSummary[];
   library: GameLibraryData;
+  openAddSignal: number;
   onAccountsChange: (accounts: AccountSummary[]) => void;
   onLibraryChange: (library: GameLibraryData) => void;
   onNotify: (kind: NotifyKind, message: string) => void;
@@ -149,6 +150,7 @@ const AccountRow = memo(function AccountRow({
 export function AccountsView({
   accounts,
   library,
+  openAddSignal,
   onAccountsChange,
   onLibraryChange,
   onNotify,
@@ -160,7 +162,7 @@ export function AccountsView({
   const [groupFilter, setGroupFilter] = useState("all");
   const [formModal, setFormModal] = useState<
     { mode: "add" } | { mode: "edit"; account: AccountSummary } | null
-  >(null);
+  >(() => (openAddSignal > 0 ? { mode: "add" } : null));
   const [launchAccount, setLaunchAccount] = useState<AccountSummary | null>(null);
   const [removeTarget, setRemoveTarget] = useState<AccountSummary | null>(null);
   const [removeBusy, setRemoveBusy] = useState(false);

@@ -185,7 +185,7 @@ function openDialog(): HTMLElement {
 
 async function renderReady() {
   render(<App />);
-  await screen.findByRole("heading", { level: 1, name: "Dashboard" });
+  await screen.findByRole("heading", { level: 1, name: "Home" });
 }
 
 beforeEach(() => {
@@ -242,25 +242,25 @@ describe("vault access", () => {
     const user = userEvent.setup();
     render(<App />);
 
-    await screen.findByRole("heading", { name: "Create your vault" });
-    await user.type(screen.getByLabelText("Vault password"), "short");
-    await user.type(screen.getByLabelText("Confirm password"), "short");
-    await user.click(screen.getByRole("button", { name: "Create vault" }));
-    expect(screen.getByText("Use at least 8 characters.")).toBeInTheDocument();
+    await screen.findByRole("heading", { name: "Welcome to AltHive!" });
+    await user.type(screen.getByLabelText("Password"), "short");
+    await user.type(screen.getByLabelText("Type password again"), "short");
+    await user.click(screen.getByRole("button", { name: "Start using AltHive" }));
+    expect(screen.getByText("Use at least 8 letters or numbers.")).toBeInTheDocument();
     expect(api.createVault).not.toHaveBeenCalled();
 
-    await user.clear(screen.getByLabelText("Vault password"));
-    await user.type(screen.getByLabelText("Vault password"), "longpassword");
-    await user.clear(screen.getByLabelText("Confirm password"));
-    await user.type(screen.getByLabelText("Confirm password"), "differentpass");
-    await user.click(screen.getByRole("button", { name: "Create vault" }));
-    expect(screen.getByText("Passwords do not match.")).toBeInTheDocument();
+    await user.clear(screen.getByLabelText("Password"));
+    await user.type(screen.getByLabelText("Password"), "longpassword");
+    await user.clear(screen.getByLabelText("Type password again"));
+    await user.type(screen.getByLabelText("Type password again"), "differentpass");
+    await user.click(screen.getByRole("button", { name: "Start using AltHive" }));
+    expect(screen.getByText("The passwords are not the same. Try again.")).toBeInTheDocument();
     expect(api.createVault).not.toHaveBeenCalled();
 
-    await user.clear(screen.getByLabelText("Confirm password"));
-    await user.type(screen.getByLabelText("Confirm password"), "longpassword");
-    await user.click(screen.getByRole("button", { name: "Create vault" }));
-    await screen.findByRole("heading", { level: 1, name: "Dashboard" });
+    await user.clear(screen.getByLabelText("Type password again"));
+    await user.type(screen.getByLabelText("Type password again"), "longpassword");
+    await user.click(screen.getByRole("button", { name: "Start using AltHive" }));
+    await screen.findByRole("heading", { level: 1, name: "Home" });
     expect(api.createVault).toHaveBeenCalledWith("longpassword");
   });
 
@@ -274,19 +274,19 @@ describe("vault access", () => {
     const user = userEvent.setup();
     render(<App />);
 
-    await screen.findByRole("heading", { name: "Unlock your vault" });
-    await user.type(screen.getByLabelText("Vault password"), "wrong-password");
-    await user.click(screen.getByRole("button", { name: "Unlock" }));
-    await screen.findByText("Incorrect password or damaged vault.");
+    await screen.findByRole("heading", { name: "Welcome back!" });
+    await user.type(screen.getByLabelText("Password"), "wrong-password");
+    await user.click(screen.getByRole("button", { name: "Open my accounts" }));
+    await screen.findByText("That password is not right. Try again.");
     expect(api.unlockVault).toHaveBeenNthCalledWith(1, "wrong-password");
 
-    await user.clear(screen.getByLabelText("Vault password"));
-    await user.type(screen.getByLabelText("Vault password"), "good-password");
-    await user.click(screen.getByRole("button", { name: "Unlock" }));
-    await screen.findByRole("heading", { level: 1, name: "Dashboard" });
+    await user.clear(screen.getByLabelText("Password"));
+    await user.type(screen.getByLabelText("Password"), "good-password");
+    await user.click(screen.getByRole("button", { name: "Open my accounts" }));
+    await screen.findByRole("heading", { level: 1, name: "Home" });
     expect(api.unlockVault).toHaveBeenNthCalledWith(2, "good-password");
 
-    await user.click(screen.getByRole("button", { name: "Accounts" }));
+    await user.click(screen.getByRole("button", { name: "My accounts" }));
     expect(await screen.findByText(/@fixture_user/)).toBeInTheDocument();
   });
 
@@ -298,17 +298,17 @@ describe("vault access", () => {
     render(<App />);
 
     await screen.findByRole("heading", { name: "AltHive could not start" });
-    expect(screen.getByText("The vault file is damaged.")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Retry" }));
-    await screen.findByRole("heading", { level: 1, name: "Dashboard" });
+    expect(screen.getByText("The saved accounts file is damaged.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await screen.findByRole("heading", { level: 1, name: "Home" });
     expect(api.bootstrap).toHaveBeenCalledTimes(2);
   });
 
   it("locks the vault and clears account data from the interface", async () => {
     const user = userEvent.setup();
     await renderReady();
-    await user.click(screen.getByRole("button", { name: "Lock vault" }));
-    await screen.findByRole("heading", { name: "Unlock your vault" });
+    await user.click(screen.getByRole("button", { name: "Lock" }));
+    await screen.findByRole("heading", { name: "Welcome back!" });
     expect(api.lockVault).toHaveBeenCalledTimes(1);
   });
 });
@@ -317,7 +317,7 @@ describe("accounts workspace", () => {
   it("filters, adds, launches, validates, and removes accounts", async () => {
     const user = userEvent.setup();
     await renderReady();
-    await user.click(screen.getByRole("button", { name: "Accounts" }));
+    await user.click(screen.getByRole("button", { name: "My accounts" }));
     expect(await screen.findByText(/@fixture_user/)).toBeInTheDocument();
 
     const search = screen.getByLabelText("Search alias, username, or group");
@@ -404,7 +404,7 @@ describe("accounts workspace", () => {
     });
     const user = userEvent.setup();
     await renderReady();
-    await user.click(screen.getByRole("button", { name: "Accounts" }));
+    await user.click(screen.getByRole("button", { name: "My accounts" }));
     await screen.findByText(/@fixture_user/);
 
     await user.click(screen.getByRole("button", { name: "Launch Main" }));
@@ -447,7 +447,7 @@ describe("accounts workspace", () => {
     });
     const user = userEvent.setup();
     await renderReady();
-    await user.click(screen.getByRole("button", { name: "Accounts" }));
+    await user.click(screen.getByRole("button", { name: "My accounts" }));
     expect(await screen.findByText("Healthy")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Validate Main" }));
@@ -466,7 +466,7 @@ describe("accounts workspace", () => {
     );
     const user = userEvent.setup();
     await renderReady();
-    await user.click(screen.getByRole("button", { name: "Accounts" }));
+    await user.click(screen.getByRole("button", { name: "My accounts" }));
     await screen.findByText(/@fixture_user/);
 
     await user.click(screen.getByRole("button", { name: "Launch Main" }));
@@ -512,7 +512,7 @@ describe("games workspace", () => {
     const user = userEvent.setup();
     await renderReady();
 
-    await user.click(screen.getByRole("button", { name: "Games and servers" }));
+    await user.click(screen.getByRole("button", { name: "Play games" }));
     expect(await screen.findByText("Alpha Fixture")).toBeInTheDocument();
     expect(api.searchGames).toHaveBeenCalledWith("");
 
@@ -558,7 +558,7 @@ describe("games workspace", () => {
     const user = userEvent.setup();
     await renderReady();
 
-    await user.click(screen.getByRole("button", { name: "Games and servers" }));
+    await user.click(screen.getByRole("button", { name: "Play games" }));
     await screen.findByText("Alpha Fixture");
     await user.click(
       screen.getByRole("button", { name: "Add to favorites Alpha Fixture" }),
@@ -584,7 +584,7 @@ describe("running clients workspace", () => {
     const user = userEvent.setup();
     await renderReady();
 
-    await user.click(screen.getByRole("button", { name: "Running clients" }));
+    await user.click(screen.getByRole("button", { name: "Open games" }));
     expect(await screen.findByText("sober")).toBeInTheDocument();
     expect(screen.getByText("5.0%")).toBeInTheDocument();
     expect(screen.getByText("512.0 MiB")).toBeInTheDocument();
@@ -609,7 +609,7 @@ describe("running clients workspace", () => {
     await renderReady();
     expect(api.scanClients).not.toHaveBeenCalled();
 
-    await user.click(screen.getByRole("button", { name: "Running clients" }));
+    await user.click(screen.getByRole("button", { name: "Open games" }));
     expect(
       await screen.findByText(/Live process monitoring is available on Linux/),
     ).toBeInTheDocument();
@@ -621,7 +621,7 @@ describe("backup and restore workspace", () => {
   it("validates export passwords and exports an encrypted backup", async () => {
     const user = userEvent.setup();
     await renderReady();
-    await user.click(screen.getByRole("button", { name: "Backup and restore" }));
+    await user.click(screen.getByRole("button", { name: "Save a copy" }));
 
     await user.type(screen.getByLabelText("Backup password"), "backup-pass");
     await user.type(screen.getByLabelText("Confirm backup password"), "other-pass");
@@ -649,13 +649,13 @@ describe("backup and restore workspace", () => {
     );
     const user = userEvent.setup();
     await renderReady();
-    await user.click(screen.getByRole("button", { name: "Backup and restore" }));
+    await user.click(screen.getByRole("button", { name: "Save a copy" }));
 
     await user.click(screen.getByRole("button", { name: "Choose file" }));
     expect(await screen.findByText("/tmp/accountdata.json")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Import accounts" }));
     expect(
-      await screen.findByText(/Legacy RAM-encrypted account files are not supported/),
+      await screen.findByText(/This old locked accounts file cannot be opened/),
     ).toBeInTheDocument();
     expect(api.importAccounts).toHaveBeenCalledWith("/tmp/accountdata.json", null, "merge");
   });
@@ -668,7 +668,7 @@ describe("backup and restore workspace", () => {
     });
     const user = userEvent.setup();
     await renderReady();
-    await user.click(screen.getByRole("button", { name: "Backup and restore" }));
+    await user.click(screen.getByRole("button", { name: "Save a copy" }));
 
     await user.click(screen.getByRole("button", { name: "Choose file" }));
     await screen.findByText("/tmp/accountdata.json");
@@ -745,7 +745,7 @@ describe("diagnostics workspace", () => {
       .spyOn(navigator.clipboard, "writeText")
       .mockResolvedValue(undefined);
     await renderReady();
-    await user.click(screen.getByRole("button", { name: "Diagnostics" }));
+    await user.click(screen.getByRole("button", { name: "Help and info" }));
 
     const diagnostics = "AltHive 0.1.0\nPlatform: linux (x86_64)\n";
     expect(await screen.findByText(/AltHive 0\.1\.0/)).toBeInTheDocument();
@@ -771,11 +771,17 @@ describe("dashboard workspace", () => {
     await renderReady();
 
     expect(await screen.findByText("Alpha Fixture")).toBeInTheDocument();
-    expect(screen.getByText("Recently used accounts")).toBeInTheDocument();
+    expect(screen.getByText("Games you played")).toBeInTheDocument();
+    expect(screen.getByText("Hi there!")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: /Manage accounts/ }));
-    await screen.findByRole("heading", { level: 1, name: "Accounts" });
-    await user.click(screen.getByRole("button", { name: "Games and servers" }));
-    await screen.findByRole("heading", { level: 1, name: "Games and servers" });
+    await user.click(screen.getByRole("button", { name: /Add an account/ }));
+    const addDialog = openDialog();
+    await within(addDialog).findByRole("heading", { name: "Add account" });
+    await user.click(within(addDialog).getByRole("button", { name: "Close" }));
+
+    await user.click(screen.getByRole("button", { name: "My accounts" }));
+    await screen.findByRole("heading", { level: 1, name: "My accounts" });
+    await user.click(screen.getByRole("button", { name: "Play games" }));
+    await screen.findByRole("heading", { level: 1, name: "Play games" });
   });
 });

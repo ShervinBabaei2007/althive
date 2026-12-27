@@ -67,7 +67,7 @@ interface NavItem {
   Icon: ComponentType<IconProps>;
 }
 
-const NAV_ITEMS: NavItem[] = [
+const PRIMARY_NAV_ITEMS: NavItem[] = [
   {
     key: "dashboard",
     labelKey: "nav.dashboard",
@@ -92,6 +92,9 @@ const NAV_ITEMS: NavItem[] = [
     subtitleKey: "view.clients.subtitle",
     Icon: IconClients,
   },
+];
+
+const MORE_NAV_ITEMS: NavItem[] = [
   {
     key: "backup",
     labelKey: "nav.backup",
@@ -111,6 +114,8 @@ const NAV_ITEMS: NavItem[] = [
     Icon: IconDiagnostics,
   },
 ];
+
+const NAV_ITEMS = [...PRIMARY_NAV_ITEMS, ...MORE_NAV_ITEMS];
 
 type Phase = "loading" | "fatal" | "lock" | "ready";
 
@@ -140,6 +145,7 @@ function AppContent({ onLanguageChange }: AppContentProps) {
   const [accounts, setAccounts] = useState<AccountSummary[]>([]);
   const [library, setLibrary] = useState<GameLibraryData>(EMPTY_LIBRARY);
   const [activeView, setActiveView] = useState<ViewKey>("dashboard");
+  const [addAccountSignal, setAddAccountSignal] = useState(0);
 
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const toastSequence = useRef(0);
@@ -266,6 +272,18 @@ function AppContent({ onLanguageChange }: AppContentProps) {
     [onLanguageChange],
   );
 
+  const openAddAccount = useCallback(() => {
+    setActiveView("accounts");
+    setAddAccountSignal((value) => value + 1);
+  }, []);
+
+  const navigateTo = useCallback((view: ViewKey) => {
+    if (view === "accounts") {
+      setAddAccountSignal(0);
+    }
+    setActiveView(view);
+  }, []);
+
   const executeLaunch = useCallback(
     async (request: LaunchRequest) => {
       if (launching) {
@@ -374,8 +392,9 @@ function AppContent({ onLanguageChange }: AppContentProps) {
             accounts={accounts}
             library={library}
             capabilities={safeCapabilities}
-            onNavigate={setActiveView}
+            onNavigate={navigateTo}
             onLaunch={requestLaunch}
+            onAddAccount={openAddAccount}
           />
         );
       case "accounts":
@@ -383,6 +402,7 @@ function AppContent({ onLanguageChange }: AppContentProps) {
           <AccountsView
             accounts={accounts}
             library={library}
+            openAddSignal={addAccountSignal}
             onAccountsChange={setAccounts}
             onLibraryChange={setLibrary}
             onNotify={notify}
@@ -457,15 +477,32 @@ function AppContent({ onLanguageChange }: AppContentProps) {
           <nav aria-label={t("nav.workspace")}>
             <div className="nav-section-label">{t("nav.workspace")}</div>
             <ul className="nav-list">
-              {NAV_ITEMS.map(({ key, labelKey, Icon }) => (
+              {PRIMARY_NAV_ITEMS.map(({ key, labelKey, Icon }) => (
                 <li key={key}>
                   <button
                     type="button"
                     className="nav-item"
                     aria-current={activeView === key ? "page" : undefined}
-                    onClick={() => setActiveView(key)}
+                    onClick={() => navigateTo(key)}
                   >
-                    <Icon size={17} />
+                    <Icon size={18} />
+                    <span>{t(labelKey)}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+            <div className="nav-divider" aria-hidden="true" />
+            <div className="nav-section-label">{t("nav.more")}</div>
+            <ul className="nav-list">
+              {MORE_NAV_ITEMS.map(({ key, labelKey, Icon }) => (
+                <li key={key}>
+                  <button
+                    type="button"
+                    className="nav-item"
+                    aria-current={activeView === key ? "page" : undefined}
+                    onClick={() => navigateTo(key)}
+                  >
+                    <Icon size={18} />
                     <span>{t(labelKey)}</span>
                   </button>
                 </li>
@@ -483,13 +520,11 @@ function AppContent({ onLanguageChange }: AppContentProps) {
         <div className="main-area">
           <header className="topbar">
             <div className="min-w-0">
-              <h1 className="truncate text-base font-semibold tracking-tight">
-                {t(activeItem.labelKey)}
-              </h1>
-              <p className="truncate text-xs text-muted">{t(activeItem.subtitleKey)}</p>
+              <h1 className="topbar-title truncate">{t(activeItem.labelKey)}</h1>
+              <p className="topbar-subtitle truncate">{t(activeItem.subtitleKey)}</p>
             </div>
             <button type="button" className="btn btn-sm" onClick={() => void lockVault()}>
-              <IconLock size={14} />
+              <IconLock size={15} />
               {t("app.lock")}
             </button>
           </header>

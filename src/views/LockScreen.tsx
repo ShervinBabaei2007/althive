@@ -51,10 +51,10 @@ export function LockScreen({ vaultExists, busy, error, onSubmit }: LockScreenPro
           </div>
         </div>
 
-        <h1 className="mt-3 text-lg font-semibold tracking-tight">
+        <h1 className="lock-title">
           {vaultExists ? t("lock.titleUnlock") : t("lock.titleCreate")}
         </h1>
-        <p className="mt-1 text-sm text-muted">
+        <p className="lock-subtitle">
           {vaultExists ? t("lock.subtitleUnlock") : t("lock.subtitleCreate")}
         </p>
 
@@ -114,7 +114,7 @@ export function LockScreen({ vaultExists, busy, error, onSubmit }: LockScreenPro
           </button>
         </form>
 
-        <p className="mt-4 text-xs leading-relaxed text-muted">{t("lock.localNote")}</p>
+        <p className="lock-note">{t("lock.localNote")}</p>
       </div>
     </div>
   );

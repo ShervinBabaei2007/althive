@@ -45,8 +45,8 @@ export function EmptyState({
   return (
     <div className="empty-state">
       {icon ? <div className="empty-icon">{icon}</div> : null}
-      <p className="text-sm font-medium text-ink">{title}</p>
-      {hint ? <p className="mt-1 max-w-md text-sm text-muted">{hint}</p> : null}
+      <p className="empty-title">{title}</p>
+      {hint ? <p className="empty-hint">{hint}</p> : null}
       {action ? <div className="mt-4">{action}</div> : null}
     </div>
   );
@@ -109,7 +109,7 @@ export function Modal({ title, onClose, children, footer, size = "default" }: Mo
     >
       <div className="modal-body">
         <header className="modal-header">
-          <h2 id={titleId} className="text-base font-semibold text-ink">
+          <h2 id={titleId} className="modal-title">
             {title}
           </h2>
           <button type="button" className="btn btn-ghost btn-icon" onClick={onClose} aria-label={t("app.close")}>
