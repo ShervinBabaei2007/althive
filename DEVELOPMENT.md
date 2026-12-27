@@ -19,6 +19,7 @@ The frontend has been redesigned for simplicity: a warm cream/terracotta palette
 7. **M7 — Verification and optimization:** Full Rust/frontend test and lint pass, release benchmark example, dependency/license inventory, documentation, and atomic commits.
 8. **M8 — Saved places and releases:** Place IDs entered in the launch dialog are saved (up to 20) with game name and icon as data URLs; GitHub Actions workflow builds Windows `.exe` and Linux packages on version tags.
 9. **M9 — Simple, friendly UI:** Warm soothing theme, navigation grouped into Home/My accounts/Play games/Open games/Save a copy/Settings/Help and info, home screen with large action buttons, account cards, plain-language dialogs, and plain en/de copy across every view with advanced fields under "More options" / "More details".
+10. **M10 — Continuous integration:** GitHub Actions `CI` workflow runs frontend typecheck, lint, tests, and build plus Rust format, core clippy/tests, and the Tauri shell check on pushes to `main` and pull requests.
 
 ## Architectural decisions
 
@@ -45,7 +46,7 @@ The frontend has been redesigned for simplicity: a warm cream/terracotta palette
 | Tauri CLI config inspection | `npm run tauri -- info` | Config parsed; CSP/devUrl/framework detected |
 | Tauri shell Rust logic type-check | Temporary stub harness compiling `state.rs`/`commands.rs` against `althive-core` | Pass (not a substitute for full Tauri compilation) |
 
-Frontend build outputs after the M9 UI redesign: JS 314.98 kB (91.72 kB gzip), CSS 32.85 kB (7.25 kB gzip). Frontend typecheck, lint, 28 tests, and build were re-run on 2026-12-27 after the final M9 commit; earlier Rust core results above were not re-run and remain as recorded.
+Frontend build outputs after the M9 UI redesign: JS 314.98 kB (91.72 kB gzip), CSS 32.85 kB (7.25 kB gzip). Frontend typecheck, lint, 28 tests, and build were re-run on 2026-12-27 after the final M9 commit. The GitHub Actions `CI` run on `a5838b1` passed both jobs: frontend checks and build, plus `cargo fmt --all -- --check`, core clippy/tests, and `cargo check -p althive`.
 
 ### Native shell blocker
 
@@ -104,6 +105,8 @@ Optimizations applied during M7: vault save/encrypted export now serialize borro
 - `d16ecd5` feat(home): simplify navigation, home screen, and vault wording
 - `a8d7557` feat(accounts): use friendly account cards and plain-language dialogs
 - `026c7f6` feat(views): simplify remaining views with friendly cards and plain wording
+- `0c638e6` docs(development): record simplified UI milestone and current checks
+- `a5838b1` ci(build): validate frontend and Rust checks on pushes and pull requests
 
 ## Remaining issues and limitations
 
@@ -120,7 +123,7 @@ Optimizations applied during M7: vault save/encrypted export now serialize borro
 ## Recommended next steps
 
 1. Install Tauri Linux prerequisites, run `cargo check -p althive`, fix any macro/runtime issues, and smoke-test `npm run tauri dev` (create/unlock vault, add account against a mock or test endpoint, launch flow, dialogs, process/window views).
-2. Add CI for `cargo fmt --check`, `cargo clippy`, `cargo test`, frontend typecheck/lint/test/build, and `cargo audit`/`npm audit`.
+2. Extend CI with `cargo audit`/`npm audit` security scanning and run the release build for Windows and Linux on version tags.
 3. Measure packaged startup time, idle RSS, and idle CPU on Linux; tune monitor polling if needed.
 4. Optionally surface core presence data in the accounts/dashboard views and add keyboard shortcut hints if user testing shows a need.
 5. Validate Windows/macOS runner detection and packaging only when those platforms are available for testing.
