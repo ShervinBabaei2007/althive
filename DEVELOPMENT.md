@@ -1,10 +1,12 @@
 # Development Status
 
-Last updated: 2026-12-18
+Last updated: 2026-12-27
 
 ## Current status
 
 AltHive implementation is complete for the planned scope: pure-Rust core, React/TypeScript/Tailwind workspace UI, and thin Tauri 2 shell with typed commands and minimal permissions. All core and frontend checks pass. Native compilation and runtime smoke testing of the Tauri shell remain blocked by missing Linux system development libraries in this environment (no sudo available).
+
+The frontend has been redesigned for simplicity: a warm cream/terracotta palette (dark espresso/peach in dark mode), larger friendly controls, plain-language English and German copy, a card-based account list, a simple navigation split between main actions and "More", and collapsible technical details for advanced options.
 
 ## Completed milestones
 
@@ -16,6 +18,7 @@ AltHive implementation is complete for the planned scope: pure-Rust core, React/
 6. **M6 — Tauri shell:** Shared app state, 27 IPC commands, strict CSP, dialog-only capability permissions, window configuration, generated amber/hive icons, and Tauri CLI script.
 7. **M7 — Verification and optimization:** Full Rust/frontend test and lint pass, release benchmark example, dependency/license inventory, documentation, and atomic commits.
 8. **M8 — Saved places and releases:** Place IDs entered in the launch dialog are saved (up to 20) with game name and icon as data URLs; GitHub Actions workflow builds Windows `.exe` and Linux packages on version tags.
+9. **M9 — Simple, friendly UI:** Warm soothing theme, navigation grouped into Home/My accounts/Play games/Open games/Save a copy/Settings/Help and info, home screen with large action buttons, account cards, plain-language dialogs, and plain en/de copy across every view with advanced fields under "More options" / "More details".
 
 ## Architectural decisions
 
@@ -27,7 +30,7 @@ AltHive implementation is complete for the planned scope: pure-Rust core, React/
 - **IPC hygiene:** Blocking filesystem/crypto/process work runs on blocking threads; async network work uses shared `reqwest`/Rustls client; frontend calls all commands through a typed bridge with normalized errors.
 - **No hidden services:** No telemetry, local HTTP server, WebSocket, updater, or background daemon.
 
-## Verified checks (2026-12-17)
+## Verified checks (2026-12-27)
 
 | Check | Command | Result |
 | --- | --- | --- |
@@ -42,7 +45,7 @@ AltHive implementation is complete for the planned scope: pure-Rust core, React/
 | Tauri CLI config inspection | `npm run tauri -- info` | Config parsed; CSP/devUrl/framework detected |
 | Tauri shell Rust logic type-check | Temporary stub harness compiling `state.rs`/`commands.rs` against `althive-core` | Pass (not a substitute for full Tauri compilation) |
 
-Frontend build outputs: JS 310.97 kB (90.77 kB gzip), CSS 27.44 kB (6.51 kB gzip), `npm run build` wall time 3.93 s including type-check.
+Frontend build outputs after the M9 UI redesign: JS 314.98 kB (91.72 kB gzip), CSS 32.85 kB (7.25 kB gzip). Frontend typecheck, lint, 28 tests, and build were re-run on 2026-12-27 after the final M9 commit; earlier Rust core results above were not re-run and remain as recorded.
 
 ### Native shell blocker
 
@@ -96,6 +99,11 @@ Optimizations applied during M7: vault save/encrypted export now serialize borro
 - `2c27906`..`6868b98` Tauri shell scaffold, config, icons, commands/state, and frontend contract fixes
 - `57027d9`..`61efcc7` vault/import optimizations, reproducible benchmark example, Tauri CLI script, audit alignment, and project documentation
 - `ef7a992`..`429d511` Tailwind source scanning optimization and documentation update
+- `189f0ce`..`b24129c` documentation updates for saved places and release downloads
+- `2752ff8` style(theme): use warm soothing colors and friendlier controls
+- `d16ecd5` feat(home): simplify navigation, home screen, and vault wording
+- `a8d7557` feat(accounts): use friendly account cards and plain-language dialogs
+- `026c7f6` feat(views): simplify remaining views with friendly cards and plain wording
 
 ## Remaining issues and limitations
 
