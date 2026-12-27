@@ -41,7 +41,7 @@ interface AccountsViewProps {
   onLaunch: (request: LaunchRequest) => void;
 }
 
-interface AccountRowProps {
+interface AccountCardProps {
   account: AccountSummary;
   validating: boolean;
   language: string;
@@ -51,7 +51,7 @@ interface AccountRowProps {
   onRemove: (account: AccountSummary) => void;
 }
 
-const AccountRow = memo(function AccountRow({
+const AccountCard = memo(function AccountCard({
   account,
   validating,
   language,
@@ -59,7 +59,7 @@ const AccountRow = memo(function AccountRow({
   onEdit,
   onValidate,
   onRemove,
-}: AccountRowProps) {
+}: AccountCardProps) {
   const { t } = useT();
   const name = displayNameOf(account);
   const healthClass =
@@ -68,82 +68,83 @@ const AccountRow = memo(function AccountRow({
       : account.health === "expired"
         ? "badge-expired"
         : "badge-unchecked";
+  const subtitle =
+    account.displayName && account.displayName !== account.username
+      ? `${account.username} · ${account.displayName}`
+      : account.username;
 
   return (
-    <tr className="account-row">
-      <td>
-        <div className="flex items-center gap-2.5">
-          <span className="avatar">{initialsOf(account)}</span>
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="truncate text-sm font-medium text-ink">{name}</span>
-              {account.stale ? (
-                <span className="badge badge-neutral" title={t("accounts.staleHint")}>
-                  {t("accounts.stale")}
-                </span>
-              ) : null}
-            </div>
-            <div className="truncate text-xs text-muted">
-              @{account.username}
-              {account.displayName && account.displayName !== account.username
-                ? ` · ${account.displayName}`
-                : ""}
-              {account.description ? ` · ${account.description}` : ""}
-            </div>
+    <article className="account-card">
+      <div className="account-card-top">
+        <span className="avatar">{initialsOf(account)}</span>
+        <div className="account-card-info">
+          <div className="account-card-name">{name}</div>
+          <div className="account-card-meta">@{subtitle}</div>
+          <div className="account-card-badges">
+            <span className={`badge ${healthClass}`}>
+              {t(`accounts.health.${account.health}`)}
+            </span>
+            {account.group ? (
+              <span className="badge badge-neutral">{account.group}</span>
+            ) : null}
+            {account.stale ? (
+              <span className="badge badge-neutral" title={t("accounts.staleHint")}>
+                {t("accounts.stale")}
+              </span>
+            ) : null}
           </div>
         </div>
-      </td>
-      <td>
-        <span className="badge badge-neutral">{account.group || t("accounts.groupPlaceholder")}</span>
-      </td>
-      <td>
-        <span className={`badge ${healthClass}`}>{t(`accounts.health.${account.health}`)}</span>
-      </td>
-      <td className="whitespace-nowrap text-xs text-muted">
-        {account.lastUsedAt ? formatDateTime(account.lastUsedAt, language) : t("app.never")}
-      </td>
-      <td>
-        <div className="row-actions">
-          <button
-            type="button"
-            className="btn btn-sm btn-primary"
-            onClick={() => onLaunch(account)}
-            aria-label={`${t("accounts.launch")} ${name}`}
-          >
-            <IconPlay size={13} />
-            {t("accounts.launch")}
-          </button>
-          <button
-            type="button"
-            className="btn btn-sm"
-            onClick={() => onValidate(account)}
-            disabled={validating}
-            aria-label={`${t("accounts.validate")} ${name}`}
-          >
-            {validating ? <Spinner /> : <IconShield size={14} />}
-            {t("accounts.validate")}
-          </button>
-          <button
-            type="button"
-            className="btn btn-sm btn-ghost btn-icon"
-            onClick={() => onEdit(account)}
-            aria-label={`${t("accounts.edit")} ${name}`}
-            title={t("accounts.edit")}
-          >
-            <IconEdit size={15} />
-          </button>
-          <button
-            type="button"
-            className="btn btn-sm btn-ghost btn-icon"
-            onClick={() => onRemove(account)}
-            aria-label={`${t("accounts.remove")} ${name}`}
-            title={t("accounts.remove")}
-          >
-            <IconTrash size={15} />
-          </button>
-        </div>
-      </td>
-    </tr>
+      </div>
+
+      {account.description ? (
+        <p className="truncate text-xs text-muted">{account.description}</p>
+      ) : null}
+      <p className="text-xs text-faint">
+        {account.lastUsedAt
+          ? t("accounts.lastPlayed", { time: formatDateTime(account.lastUsedAt, language) })
+          : t("accounts.notPlayedYet")}
+      </p>
+
+      <div className="account-card-actions">
+        <button
+          type="button"
+          className="btn btn-primary flex-1"
+          onClick={() => onLaunch(account)}
+          aria-label={`${t("accounts.launch")} ${name}`}
+        >
+          <IconPlay size={14} />
+          {t("accounts.launch")}
+        </button>
+        <button
+          type="button"
+          className="btn btn-sm"
+          onClick={() => onValidate(account)}
+          disabled={validating}
+          aria-label={`${t("accounts.validate")} ${name}`}
+        >
+          {validating ? <Spinner /> : <IconShield size={14} />}
+          {validating ? t("accounts.validating") : t("accounts.validate")}
+        </button>
+        <button
+          type="button"
+          className="btn btn-sm btn-ghost btn-icon"
+          onClick={() => onEdit(account)}
+          aria-label={`${t("accounts.edit")} ${name}`}
+          title={t("accounts.edit")}
+        >
+          <IconEdit size={15} />
+        </button>
+        <button
+          type="button"
+          className="btn btn-sm btn-ghost btn-icon"
+          onClick={() => onRemove(account)}
+          aria-label={`${t("accounts.remove")} ${name}`}
+          title={t("accounts.remove")}
+        >
+          <IconTrash size={15} />
+        </button>
+      </div>
+    </article>
   );
 });
 
@@ -288,11 +289,13 @@ export function AccountsView({
     event.preventDefault();
   }
 
+  const openAddModal = () => setFormModal({ mode: "add" });
+
   return (
     <div className="flex flex-col gap-4">
       <div className="toolbar">
         <div className="search-box min-w-[210px] flex-1">
-          <IconSearch size={16} />
+          <IconSearch size={17} />
           <form onSubmit={handleSearchSubmit} role="search">
             <input
               className="input"
@@ -304,88 +307,70 @@ export function AccountsView({
             />
           </form>
         </div>
-        <select
-          className="select w-auto min-w-[150px]"
-          value={activeGroupFilter}
-          onChange={(event) => setGroupFilter(event.target.value)}
-          aria-label={t("accounts.groupFilter")}
-        >
-          <option value="all">{t("accounts.allGroups")}</option>
-          {groups.map((group) => (
-            <option key={group} value={group}>
-              {group}
-            </option>
-          ))}
-        </select>
+        {groups.length > 0 ? (
+          <select
+            className="select w-auto min-w-[160px]"
+            value={activeGroupFilter}
+            onChange={(event) => setGroupFilter(event.target.value)}
+            aria-label={t("accounts.groupFilter")}
+          >
+            <option value="all">{t("accounts.allGroups")}</option>
+            {groups.map((group) => (
+              <option key={group} value={group}>
+                {group}
+              </option>
+            ))}
+          </select>
+        ) : null}
         <button
           type="button"
           className="btn"
           onClick={validateAll}
           disabled={validatingAll || accounts.length === 0}
         >
-          {validatingAll ? <Spinner /> : <IconRefresh size={15} />}
+          {validatingAll ? <Spinner /> : <IconRefresh size={16} />}
           {t("accounts.validateAll")}
         </button>
-        <button
-          type="button"
-          className="btn btn-primary"
-          onClick={() => setFormModal({ mode: "add" })}
-        >
-          <IconPlus size={16} />
+        <button type="button" className="btn btn-primary" onClick={openAddModal}>
+          <IconPlus size={17} />
           {t("accounts.add")}
         </button>
       </div>
 
-      {validatingAll ? (
-        <Notice kind="info">{t("accounts.validating")}</Notice>
-      ) : null}
+      {validatingAll ? <Notice kind="info">{t("accounts.validating")}</Notice> : null}
 
-      <div className="panel table-scroll">
-        {filtered.length === 0 ? (
+      {filtered.length === 0 ? (
+        <div className="panel">
           <EmptyState
-            icon={<IconAccounts size={20} />}
-            title={accounts.length === 0 ? t("accounts.emptyHint") : t("accounts.empty")}
+            icon={<IconAccounts size={26} />}
+            title={accounts.length === 0 ? t("accounts.emptyTitle") : t("accounts.empty")}
+            hint={accounts.length === 0 ? t("accounts.emptyHintFirst") : t("accounts.emptyHint")}
             action={
               accounts.length === 0 ? (
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={() => setFormModal({ mode: "add" })}
-                >
+                <button type="button" className="btn btn-primary" onClick={openAddModal}>
                   <IconPlus size={16} />
                   {t("accounts.add")}
                 </button>
               ) : undefined
             }
           />
-        ) : (
-          <table className="data-table min-w-[760px]">
-            <thead>
-              <tr>
-                <th>{t("accounts.colAccount")}</th>
-                <th>{t("accounts.colGroup")}</th>
-                <th>{t("accounts.colHealth")}</th>
-                <th>{t("accounts.colLastUsed")}</th>
-                <th className="text-right">{t("accounts.colActions")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map((account) => (
-                <AccountRow
-                  key={account.userId}
-                  account={account}
-                  validating={validatingIds.has(account.userId) || validatingAll}
-                  language={lang}
-                  onLaunch={handleLaunchClick}
-                  onEdit={handleEditClick}
-                  onValidate={validateOne}
-                  onRemove={handleRemoveClick}
-                />
-              ))}
-            </tbody>
-          </table>
-        )}
-      </div>
+        </div>
+      ) : (
+        <div className="account-grid">
+          {filtered.map((account) => (
+            <AccountCard
+              key={account.userId}
+              account={account}
+              validating={validatingIds.has(account.userId) || validatingAll}
+              language={lang}
+              onLaunch={handleLaunchClick}
+              onEdit={handleEditClick}
+              onValidate={validateOne}
+              onRemove={handleRemoveClick}
+            />
+          ))}
+        </div>
+      )}
 
       {formModal ? (
         <AccountFormModal

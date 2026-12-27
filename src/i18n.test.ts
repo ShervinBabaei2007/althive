@@ -30,11 +30,13 @@ describe("i18n", () => {
   });
 
   it("interpolates parameters and leaves unknown placeholders intact", () => {
-    expect(translate("en", "accounts.launched", { name: "Main", pid: 42 })).toBe(
-      "Launched as Main (PID 42)",
-    );
+    expect(
+      translate("en", "accounts.launchConfirmBody", { game: "Crossroads", account: "Main" }),
+    ).toBe("Open Crossroads as Main?");
     expect(translate("de", "accounts.launched", { name: "Main" })).toContain("Main");
-    expect(translate("en", "accounts.launched", { name: "Main" })).toContain("{pid}");
+    expect(translate("en", "accounts.launchConfirmBody", { game: "Crossroads" })).toContain(
+      "{account}",
+    );
   });
 
   it("normalizes unknown languages to English", () => {

@@ -399,7 +399,7 @@ export function LaunchTargetModal({
                         onClick={() => joinSaved(place)}
                         aria-label={t("accounts.savedPlaceJoin", { name: place.name })}
                       >
-                        {t("games.join")}
+                        {t("games.play")}
                       </button>
                       <button
                         type="button"
@@ -437,37 +437,40 @@ export function LaunchTargetModal({
                 </select>
               </div>
             ) : null}
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div className="field">
-                <label className="field-label" htmlFor="launch-place-id">
-                  {t("accounts.launchPlace")}
-                </label>
-                <input
-                  id="launch-place-id"
-                  className="input"
-                  inputMode="numeric"
-                  value={placeId}
-                  onChange={(event) => setPlaceId(event.target.value)}
-                  placeholder={t("accounts.launchPlacePlaceholder")}
-                  autoComplete="off"
-                  autoFocus
-                />
-              </div>
-              <div className="field">
-                <label className="field-label" htmlFor="launch-job-id">
-                  {t("accounts.launchJob")}
-                </label>
-                <input
-                  id="launch-job-id"
-                  className="input font-mono"
-                  value={jobId}
-                  onChange={(event) => setJobId(event.target.value)}
-                  placeholder={t("accounts.launchJobPlaceholder")}
-                  autoComplete="off"
-                  spellCheck={false}
-                />
-              </div>
+            <div className="field">
+              <label className="field-label" htmlFor="launch-place-id">
+                {t("accounts.launchPlace")}
+              </label>
+              <input
+                id="launch-place-id"
+                className="input"
+                inputMode="numeric"
+                value={placeId}
+                onChange={(event) => setPlaceId(event.target.value)}
+                placeholder={t("accounts.launchPlacePlaceholder")}
+                autoComplete="off"
+                autoFocus
+              />
             </div>
+            <details className="more-panel">
+              <summary>{t("accounts.advanced")}</summary>
+              <div className="more-panel-body">
+                <div className="field">
+                  <label className="field-label" htmlFor="launch-job-id">
+                    {t("accounts.launchJob")}
+                  </label>
+                  <input
+                    id="launch-job-id"
+                    className="input font-mono"
+                    value={jobId}
+                    onChange={(event) => setJobId(event.target.value)}
+                    placeholder={t("accounts.launchJobPlaceholder")}
+                    autoComplete="off"
+                    spellCheck={false}
+                  />
+                </div>
+              </div>
+            </details>
           </>
         ) : (
           <div className="field">

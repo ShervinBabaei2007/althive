@@ -320,9 +320,9 @@ describe("accounts workspace", () => {
     await user.click(screen.getByRole("button", { name: "My accounts" }));
     expect(await screen.findByText(/@fixture_user/)).toBeInTheDocument();
 
-    const search = screen.getByLabelText("Search alias, username, or group");
+    const search = screen.getByLabelText("Search my accounts");
     await user.type(search, "missing");
-    expect(await screen.findByText("No accounts match this view.")).toBeInTheDocument();
+    expect(await screen.findByText("No accounts found")).toBeInTheDocument();
     await user.clear(search);
     expect(await screen.findByText(/@fixture_user/)).toBeInTheDocument();
 
@@ -330,11 +330,11 @@ describe("accounts workspace", () => {
     const addDialog = openDialog();
     await within(addDialog).findByRole("heading", { name: "Add account" });
     await user.type(
-      within(addDialog).getByLabelText("Security cookie (.ROBLOSECURITY)"),
+      within(addDialog).getByLabelText("Roblox login code"),
       "synthetic-cookie",
     );
-    await user.type(within(addDialog).getByLabelText("Alias"), "Second");
-    await user.type(within(addDialog).getByLabelText("Group"), "Alts");
+    await user.type(within(addDialog).getByLabelText("Nickname (optional)"), "Second");
+    await user.type(within(addDialog).getByLabelText("Group (optional)"), "Alts");
     await user.click(within(addDialog).getByRole("button", { name: "Add account" }));
     await waitFor(() =>
       expect(api.addAccount).toHaveBeenCalledWith({
@@ -346,20 +346,20 @@ describe("accounts workspace", () => {
     );
     expect(await screen.findByText("Second")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Launch Main" }));
+    await user.click(screen.getByRole("button", { name: "Play Main" }));
     const launchDialog = openDialog();
-    await within(launchDialog).findByRole("heading", { name: "Launch as Main" });
-    await user.type(within(launchDialog).getByLabelText("Place ID"), "1818");
-    await user.click(within(launchDialog).getByRole("button", { name: "Launch Roblox" }));
+    await within(launchDialog).findByRole("heading", { name: "Play as Main" });
+    await user.type(within(launchDialog).getByLabelText("Game ID"), "1818");
+    await user.click(within(launchDialog).getByRole("button", { name: "Play now" }));
 
     const confirmDialog = openDialog();
-    await within(confirmDialog).findByRole("heading", { name: "Launch Roblox?" });
+    await within(confirmDialog).findByRole("heading", { name: "Open Roblox?" });
     api.launchGame.mockResolvedValueOnce({
       pid: 4321,
       account: { ...baseAccount, lastUsedAt: "2026-02-01T10:00:00Z" },
     });
-    await user.click(within(confirmDialog).getByRole("button", { name: "Launch Roblox" }));
-    expect(await screen.findByText("Launched as Main (PID 4321)")).toBeInTheDocument();
+    await user.click(within(confirmDialog).getByRole("button", { name: "Play now" }));
+    expect(await screen.findByText("Roblox is opening as Main!")).toBeInTheDocument();
     expect(api.launchGame).toHaveBeenCalledWith(1001, {
       kind: "place",
       placeId: 1818,
@@ -370,13 +370,13 @@ describe("accounts workspace", () => {
       accounts: [{ ...baseAccount, lastValidatedAt: "2026-02-01T10:05:00Z" }],
       failures: [],
     });
-    await user.click(screen.getByRole("button", { name: "Validate Main" }));
-    expect(await screen.findByText("Validated 1 accounts")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Check Main" }));
+    expect(await screen.findByText("Checked 1 accounts.")).toBeInTheDocument();
     expect(api.validateAccounts).toHaveBeenCalledWith([1001]);
 
     await user.click(screen.getByRole("button", { name: "Remove Second" }));
     const removeDialog = openDialog();
-    await within(removeDialog).findByRole("heading", { name: "Remove account?" });
+    await within(removeDialog).findByRole("heading", { name: "Remove this account?" });
     await user.click(within(removeDialog).getByRole("button", { name: "Remove account" }));
     await waitFor(() => expect(api.removeAccount).toHaveBeenCalledWith(2002));
     await waitFor(() => expect(screen.queryByText("Second")).not.toBeInTheDocument());
@@ -407,15 +407,15 @@ describe("accounts workspace", () => {
     await user.click(screen.getByRole("button", { name: "My accounts" }));
     await screen.findByText(/@fixture_user/);
 
-    await user.click(screen.getByRole("button", { name: "Launch Main" }));
+    await user.click(screen.getByRole("button", { name: "Play Main" }));
     const launchDialog = openDialog();
-    await within(launchDialog).findByRole("heading", { name: "Launch as Main" });
+    await within(launchDialog).findByRole("heading", { name: "Play as Main" });
     expect(within(launchDialog).getByText("Crossroads")).toBeInTheDocument();
 
     await user.click(within(launchDialog).getByRole("button", { name: "Use Crossroads" }));
-    expect(within(launchDialog).getByLabelText("Place ID")).toHaveValue("1818");
+    expect(within(launchDialog).getByLabelText("Game ID")).toHaveValue("1818");
 
-    await user.click(within(launchDialog).getByRole("button", { name: "Join Crossroads" }));
+    await user.click(within(launchDialog).getByRole("button", { name: "Play Crossroads" }));
     await waitFor(() =>
       expect(api.launchGame).toHaveBeenCalledWith(1001, {
         kind: "place",
@@ -424,10 +424,10 @@ describe("accounts workspace", () => {
       }),
     );
 
-    await user.click(screen.getByRole("button", { name: "Launch Main" }));
+    await user.click(screen.getByRole("button", { name: "Play Main" }));
     const manualDialog = openDialog();
-    await user.type(within(manualDialog).getByLabelText("Place ID"), "999");
-    await user.click(within(manualDialog).getByRole("button", { name: "Launch Roblox" }));
+    await user.type(within(manualDialog).getByLabelText("Game ID"), "999");
+    await user.click(within(manualDialog).getByRole("button", { name: "Play now" }));
     await waitFor(() => expect(api.savePlace).toHaveBeenCalledWith(999));
   });
 
@@ -448,16 +448,16 @@ describe("accounts workspace", () => {
     const user = userEvent.setup();
     await renderReady();
     await user.click(screen.getByRole("button", { name: "My accounts" }));
-    expect(await screen.findByText("Healthy")).toBeInTheDocument();
+    expect(await screen.findByText("Ready to play")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Validate Main" }));
+    await user.click(screen.getByRole("button", { name: "Check Main" }));
     expect(
       await screen.findByText(
-        "Validation failed: This account cookie is invalid or has expired",
+        "Could not check this account: This account cookie is invalid or has expired",
       ),
     ).toBeInTheDocument();
-    expect(await screen.findByText("Needs re-login")).toBeInTheDocument();
-    expect(screen.queryByText("Validated 1 accounts")).not.toBeInTheDocument();
+    expect(await screen.findByText("Needs new login")).toBeInTheDocument();
+    expect(screen.queryByText("Checked 1 accounts.")).not.toBeInTheDocument();
   });
 
   it("resolves a private server link with the launching account", async () => {
@@ -469,16 +469,16 @@ describe("accounts workspace", () => {
     await user.click(screen.getByRole("button", { name: "My accounts" }));
     await screen.findByText(/@fixture_user/);
 
-    await user.click(screen.getByRole("button", { name: "Launch Main" }));
+    await user.click(screen.getByRole("button", { name: "Play Main" }));
     const launchDialog = openDialog();
-    await within(launchDialog).findByRole("heading", { name: "Launch as Main" });
-    await user.click(within(launchDialog).getByLabelText("Private server"));
+    await within(launchDialog).findByRole("heading", { name: "Play as Main" });
+    await user.click(within(launchDialog).getByLabelText("In a private server"));
     const link = "https://www.roblox.com/share?code=abc123&type=Server";
     await user.type(
       within(launchDialog).getByLabelText("Private server link or code"),
       link,
     );
-    await user.click(within(launchDialog).getByRole("button", { name: "Launch Roblox" }));
+    await user.click(within(launchDialog).getByRole("button", { name: "Play now" }));
 
     await waitFor(() =>
       expect(api.resolvePrivateLink).toHaveBeenCalledWith(1001, link),
@@ -490,7 +490,7 @@ describe("accounts workspace", () => {
         linkCode: "code-1",
       }),
     );
-    expect(await screen.findByText("Launched as Main (PID 4321)")).toBeInTheDocument();
+    expect(await screen.findByText("Roblox is opening as Main!")).toBeInTheDocument();
   });
 });
 
@@ -523,9 +523,9 @@ describe("games workspace", () => {
 
     await user.click(screen.getByRole("button", { name: "Play Beta Fixture" }));
     const pickerDialog = openDialog();
-    await within(pickerDialog).findByRole("heading", { name: "Choose an account" });
+    await within(pickerDialog).findByRole("heading", { name: "Who is playing?" });
     await user.click(within(pickerDialog).getByRole("button", { name: /Main/ }));
-    expect(await screen.findByText("Launched as Main (PID 4321)")).toBeInTheDocument();
+    expect(await screen.findByText("Roblox is opening as Main!")).toBeInTheDocument();
     expect(api.launchGame).toHaveBeenCalledWith(1001, {
       kind: "place",
       placeId: 202,

@@ -305,10 +305,7 @@ function AppContent({ onLanguageChange }: AppContentProps) {
             // Recent-game bookkeeping must not hide a successful launch.
           }
         }
-        notify(
-          "success",
-          t("accounts.launched", { name: displayNameOf(result.account), pid: result.pid }),
-        );
+        notify("success", t("accounts.launched", { name: displayNameOf(result.account) }));
       } catch (caught) {
         notify("error", describeError(caught, t));
       } finally {
