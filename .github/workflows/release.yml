@@ -44,7 +44,24 @@ jobs:
         with:
           tagName: v__VERSION__
           releaseName: "AltHive v__VERSION__"
-          releaseBody: "Windows installer (.exe) and Linux packages for AltHive v__VERSION__."
+          releaseBody: |
+            AltHive v__VERSION__
+
+            Windows installer (.exe) and Linux packages (.deb, .AppImage).
+
+            ## What's new in v0.11
+
+            - Warmer theme: cream and terracotta in light mode, espresso and peach in dark mode, with larger controls.
+            - Simpler navigation: Home, My accounts, Play games, Open games, Save a copy, Settings, and Help and info.
+            - Simple home screen with large action buttons.
+            - Account cards replace the account table, and dialogs use plain language.
+            - Advanced options are moved under "More options" and "More details".
+            - Plain English and German text across every view.
+            - New GitHub Actions CI workflow checks frontend and Rust code on pushes and pull requests.
+
+            ## Compatibility
+
+            Your vault, settings, and backups keep working. The account data format and vault encryption did not change.
           releaseDraft: false
           prerelease: false
           args: --bundles ${{ matrix.bundles }}
