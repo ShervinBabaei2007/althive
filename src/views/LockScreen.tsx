@@ -21,7 +21,7 @@ export function LockScreen({ vaultExists, busy, error, onSubmit }: LockScreenPro
     event.preventDefault();
     if (vaultExists) {
       if (!password) {
-        setLocalError(t("lock.tooShort"));
+        setLocalError(t("lock.passwordRequired"));
         return;
       }
     } else {

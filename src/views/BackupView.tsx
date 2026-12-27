@@ -120,7 +120,9 @@ export function BackupView({ accounts, onAccountsChange, onNotify }: BackupViewP
             <h2 id="backup-export-heading" className="panel-title">
               {t("backup.exportTitle")}
             </h2>
-            <IconDownload size={17} className="text-muted" />
+            <span className="action-icon" aria-hidden="true">
+              <IconDownload size={19} />
+            </span>
           </div>
           <form className="flex flex-col gap-4 p-4" onSubmit={handleExport}>
             <p className="text-sm text-muted">{t("backup.exportHint")}</p>
@@ -152,15 +154,15 @@ export function BackupView({ accounts, onAccountsChange, onNotify }: BackupViewP
               />
               <p className="field-hint">{t("backup.exportNote")}</p>
             </div>
-            <div>
+            <div className="flex flex-wrap items-center gap-3">
               <button type="submit" className="btn btn-primary" disabled={exportBusy}>
                 {exportBusy ? <Spinner /> : <IconDownload size={15} />}
                 {exportBusy ? t("backup.exportWorking") : t("backup.exportButton")}
               </button>
+              <span className="text-xs text-muted">
+                {t("dash.vaultSummary", { count: accounts.length })}
+              </span>
             </div>
-            <p className="text-xs text-faint">
-              {t("dash.vaultSummary", { count: accounts.length })}
-            </p>
           </form>
         </section>
 
@@ -169,7 +171,9 @@ export function BackupView({ accounts, onAccountsChange, onNotify }: BackupViewP
             <h2 id="backup-import-heading" className="panel-title">
               {t("backup.importTitle")}
             </h2>
-            <IconUpload size={17} className="text-muted" />
+            <span className="action-icon" aria-hidden="true">
+              <IconUpload size={19} />
+            </span>
           </div>
           <form className="flex flex-col gap-4 p-4" onSubmit={handleImport}>
             <p className="text-sm text-muted">{t("backup.importHint")}</p>
@@ -180,7 +184,7 @@ export function BackupView({ accounts, onAccountsChange, onNotify }: BackupViewP
               </Notice>
             ) : null}
             <div className="field">
-              <span className="field-label">{t("backup.chooseFile")}</span>
+              <span className="field-label">{t("backup.fileLabel")}</span>
               <div className="flex items-center gap-2">
                 <button type="button" className="btn" onClick={() => void pickFile()} disabled={importBusy}>
                   {t("backup.chooseFile")}

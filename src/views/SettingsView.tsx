@@ -120,21 +120,7 @@ export function SettingsView({ settings, onSaved, onNotify }: SettingsViewProps)
             {t("settings.launcher")}
           </h2>
         </div>
-        <div className="flex flex-col gap-4 p-4">
-          <div className="field">
-            <label className="field-label" htmlFor="settings-launcher-path">
-              {t("settings.launcherCommand")}
-            </label>
-            <input
-              id="settings-launcher-path"
-              className="input font-mono"
-              value={launcherCommand}
-              onChange={(event) => setLauncherCommand(event.target.value)}
-              autoComplete="off"
-              spellCheck={false}
-            />
-            <p className="field-hint">{t("settings.launcherHint")}</p>
-          </div>
+        <div className="flex flex-col gap-3 p-4">
           <label className="checkbox-row">
             <input
               type="checkbox"
@@ -146,32 +132,42 @@ export function SettingsView({ settings, onSaved, onNotify }: SettingsViewProps)
               <span className="block text-xs text-muted">{t("settings.confirmLaunchHint")}</span>
             </span>
           </label>
-        </div>
-      </section>
 
-      <section className="panel" aria-labelledby="settings-monitoring-heading">
-        <div className="panel-header">
-          <h2 id="settings-monitoring-heading" className="panel-title">
-            {t("settings.monitoring")}
-          </h2>
-        </div>
-        <div className="flex flex-col gap-2 p-4">
-          <div className="field max-w-[200px]">
-            <label className="field-label" htmlFor="settings-refresh">
-              {t("settings.refreshInterval")}
-            </label>
-            <input
-              id="settings-refresh"
-              className="input"
-              type="number"
-              min={1}
-              max={60}
-              step={1}
-              value={refreshInput}
-              onChange={(event) => setRefreshInput(event.target.value)}
-            />
-          </div>
-          <p className="field-hint">{t("settings.refreshHint")}</p>
+          <details className="more-panel">
+            <summary>{t("accounts.advanced")}</summary>
+            <div className="more-panel-body">
+              <div className="field">
+                <label className="field-label" htmlFor="settings-launcher-path">
+                  {t("settings.launcherCommand")}
+                </label>
+                <input
+                  id="settings-launcher-path"
+                  className="input font-mono"
+                  value={launcherCommand}
+                  onChange={(event) => setLauncherCommand(event.target.value)}
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+                <p className="field-hint">{t("settings.launcherHint")}</p>
+              </div>
+              <div className="field max-w-[260px]">
+                <label className="field-label" htmlFor="settings-refresh">
+                  {t("settings.monitoring")}
+                </label>
+                <input
+                  id="settings-refresh"
+                  className="input"
+                  type="number"
+                  min={1}
+                  max={60}
+                  step={1}
+                  value={refreshInput}
+                  onChange={(event) => setRefreshInput(event.target.value)}
+                />
+                <p className="field-hint">{t("settings.refreshHint")}</p>
+              </div>
+            </div>
+          </details>
         </div>
       </section>
 

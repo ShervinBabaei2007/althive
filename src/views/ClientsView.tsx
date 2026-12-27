@@ -135,73 +135,103 @@ export function ClientsView({ capabilities, settings, onNotify }: ClientsViewPro
       ) : null}
       {error ? <Notice kind="error">{error}</Notice> : null}
 
-      <div className="panel table-scroll">
-        {loading && !hasLoaded ? (
-          <div className="flex justify-center py-10">
-            <Spinner label={t("app.loadingShort")} />
-          </div>
-        ) : hasLoaded && clients.length === 0 ? (
+      {loading && !hasLoaded ? (
+        <div className="panel flex justify-center py-10">
+          <Spinner label={t("app.loadingShort")} />
+        </div>
+      ) : hasLoaded && clients.length === 0 ? (
+        <div className="panel">
           <EmptyState
-            icon={<IconClients size={20} />}
+            icon={<IconClients size={26} />}
             title={t("clients.empty")}
             hint={t("clients.emptyHint")}
           />
-        ) : (
-          <table className="data-table min-w-[680px]">
-            <thead>
-              <tr>
-                <th>{t("clients.colProcess")}</th>
-                <th>{t("clients.colPid")}</th>
-                <th>{t("clients.colCpu")}</th>
-                <th>{t("clients.colMemory")}</th>
-                <th>{t("clients.colWindow")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {clients.map((client) => {
-                const matchedWindows = windowsByPid.get(client.pid) ?? [];
-                return (
-                  <tr key={client.pid}>
-                    <td>
-                      <span className="font-medium">{client.name}</span>
-                    </td>
-                    <td className="font-mono text-xs text-muted">{client.pid}</td>
-                    <td className="tabular-nums">{formatCpu(client.cpuPercent)}</td>
-                    <td className="tabular-nums">{formatMemory(client.memoryBytes)}</td>
-                    <td>
-                      {matchedWindows.length === 0 ? (
-                        <span className="text-xs text-faint">{t("clients.windowNone")}</span>
-                      ) : (
-                        <div className="flex flex-col items-start gap-1">
-                          {matchedWindows.map((window) => (
-                            <div key={window.id} className="flex max-w-full items-center gap-1.5">
-                              <span
-                                className="max-w-[220px] truncate text-xs text-muted"
-                                title={window.title}
-                              >
-                                {window.title || window.id}
-                              </span>
-                              <button
-                                type="button"
-                                className="chip-button"
-                                onClick={() => void focusWindow(window)}
-                                aria-label={`${t("clients.focus")} ${window.title || window.id}`}
-                              >
-                                <IconClientWindow size={13} />
-                                {t("clients.focus")}
-                              </button>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        )}
-      </div>
+        </div>
+      ) : (
+        <div className="client-grid">
+          {clients.map((client) => {
+            const matchedWindows = windowsByPid.get(client.pid) ?? [];
+            const [primaryWindow, ...otherWindows] = matchedWindows;
+            const primaryTitle =
+              (primaryWindow?.title || primaryWindow?.id) ?? t("clients.windowFallback");
+            return (
+              <article key={client.pid} className="client-card">
+                <div className="account-card-top">
+                  <span className="big-action-icon">
+                    <IconClients size={22} />
+                  </span>
+                  <div className="account-card-info">
+                    <div className="client-card-title">{primaryTitle}</div>
+                  </div>
+                  {primaryWindow ? (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => void focusWindow(primaryWindow)}
+                      aria-label={`${t("clients.focus")} ${primaryWindow.title || primaryWindow.id}`}
+                    >
+                      <IconClientWindow size={14} />
+                      {t("clients.focus")}
+                    </button>
+                  ) : null}
+                </div>
+
+                {otherWindows.length > 0 ? (
+                  <div className="flex flex-col gap-1.5">
+                    {otherWindows.map((window) => (
+                      <div key={window.id} className="client-window-row">
+                        <span
+                          className="min-w-0 flex-1 truncate text-sm"
+                          title={window.title}
+                        >
+                          {window.title || window.id}
+                        </span>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          onClick={() => void focusWindow(window)}
+                          aria-label={`${t("clients.focus")} ${window.title || window.id}`}
+                        >
+                          <IconClientWindow size={14} />
+                          {t("clients.focus")}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+
+                {matchedWindows.length === 0 ? (
+                  <p className="client-card-hint">{t("clients.windowNone")}</p>
+                ) : null}
+
+                <details className="more-panel">
+                  <summary>{t("clients.moreDetails")}</summary>
+                  <div className="more-panel-body">
+                    <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
+                      <div>
+                        <dt className="text-xs text-muted">{t("clients.colProcess")}</dt>
+                        <dd className="font-medium">{client.name}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-xs text-muted">{t("clients.colPid")}</dt>
+                        <dd className="font-mono text-xs">{client.pid}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-xs text-muted">{t("clients.colCpu")}</dt>
+                        <dd className="tabular-nums">{formatCpu(client.cpuPercent)}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-xs text-muted">{t("clients.colMemory")}</dt>
+                        <dd className="tabular-nums">{formatMemory(client.memoryBytes)}</dd>
+                      </div>
+                    </dl>
+                  </div>
+                </details>
+              </article>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

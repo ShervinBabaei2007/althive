@@ -281,7 +281,7 @@ export function LaunchTargetModal({
     }
 
     if (!link.trim()) {
-      setError(t("accounts.launchPrivate"));
+      setError(t("accounts.privateLinkRequired"));
       return;
     }
     setBusy(true);

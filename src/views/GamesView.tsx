@@ -168,63 +168,44 @@ function ServersModal({ game, accounts, onClose, onLaunch }: ServersModalProps) 
         ) : servers.length === 0 ? (
           <EmptyState icon={<IconServer size={20} />} title={t("games.serversEmpty")} />
         ) : (
-          <div className="table-scroll">
-            <table className="data-table min-w-[560px]">
-              <thead>
-                <tr>
-                  <th>{t("games.servers")}</th>
-                  <th>{t("games.colPlayers")}</th>
-                  <th>FPS</th>
-                  <th>Ping</th>
-                  <th className="text-right">{t("games.join")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {servers.map((server) => (
-                  <tr key={server.id}>
-                    <td>
-                      <div className="max-w-[260px]">
-                        <div className="truncate text-sm font-medium">
-                          {server.name?.trim() ||
-                            t("games.serverName", { id: shortId(server.id, 8) })}
-                        </div>
-                        <div className="server-id truncate" title={server.id}>
-                          {server.id}
-                        </div>
-                      </div>
-                    </td>
-                    <td className="whitespace-nowrap text-xs">
-                      {t("games.serverPlayers", {
-                        playing: formatNumber(server.playing, lang),
-                        max: formatNumber(server.maxPlayers, lang),
-                      })}
-                    </td>
-                    <td className="whitespace-nowrap text-xs">
-                      {server.fps === null
-                        ? "—"
-                        : t("games.serverFps", { fps: formatDecimal(server.fps, lang) })}
-                    </td>
-                    <td className="whitespace-nowrap text-xs">
-                      {server.ping === null
-                        ? "—"
-                        : t("games.serverPing", { ping: formatNumber(server.ping, lang) })}
-                    </td>
-                    <td className="text-right">
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-primary"
-                        onClick={() => join(server)}
-                        disabled={!selectedAccount}
-                        aria-label={`${t("games.join")} ${server.name || server.id}`}
-                      >
-                        {t("games.join")}
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <ul className="server-list">
+            {servers.map((server) => {
+              const name =
+                server.name?.trim() || t("games.serverName", { id: shortId(server.id, 8) });
+              const details = [
+                t("games.serverPlayers", {
+                  playing: formatNumber(server.playing, lang),
+                  max: formatNumber(server.maxPlayers, lang),
+                }),
+                server.fps === null
+                  ? null
+                  : t("games.serverFps", { fps: formatDecimal(server.fps, lang) }),
+                server.ping === null
+                  ? null
+                  : t("games.serverPing", { ping: formatNumber(server.ping, lang) }),
+              ].filter(Boolean);
+              return (
+                <li key={server.id} className="server-row">
+                  <span className="game-thumb" aria-hidden="true">
+                    {name.slice(0, 1).toUpperCase()}
+                  </span>
+                  <div className="server-info">
+                    <div className="server-name">{name}</div>
+                    <div className="server-meta">{details.join(" · ")}</div>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-primary"
+                    onClick={() => join(server)}
+                    disabled={!selectedAccount}
+                    aria-label={`${t("games.join")} ${name}`}
+                  >
+                    {t("games.join")}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
         )}
 
         {!loading && cursor ? (

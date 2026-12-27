@@ -275,6 +275,10 @@ describe("vault access", () => {
     render(<App />);
 
     await screen.findByRole("heading", { name: "Welcome back!" });
+    await user.click(screen.getByRole("button", { name: "Open my accounts" }));
+    expect(screen.getByText("Type your password first.")).toBeInTheDocument();
+    expect(api.unlockVault).not.toHaveBeenCalled();
+
     await user.type(screen.getByLabelText("Password"), "wrong-password");
     await user.click(screen.getByRole("button", { name: "Open my accounts" }));
     await screen.findByText("That password is not right. Try again.");
@@ -516,7 +520,7 @@ describe("games workspace", () => {
     expect(await screen.findByText("Alpha Fixture")).toBeInTheDocument();
     expect(api.searchGames).toHaveBeenCalledWith("");
 
-    await user.type(screen.getByLabelText("Search Roblox games"), "quest");
+    await user.type(screen.getByLabelText("Search for a game"), "quest");
     await user.click(screen.getByRole("button", { name: "Search" }));
     expect(await screen.findByText("Beta Fixture")).toBeInTheDocument();
     expect(api.searchGames).toHaveBeenCalledWith("quest");
@@ -537,7 +541,7 @@ describe("games workspace", () => {
     await user.click(screen.getByRole("button", { name: "Servers" }));
     const serversDialog = openDialog();
     await within(serversDialog).findByRole("heading", {
-      name: "Public servers — Beta Fixture",
+      name: "Servers for Beta Fixture",
     });
     expect(await within(serversDialog).findByText("Fixture Server")).toBeInTheDocument();
     await user.click(
@@ -568,7 +572,7 @@ describe("games workspace", () => {
     );
     expect(await screen.findByText("Favorites updated")).toBeInTheDocument();
     expect(
-      screen.getByRole("heading", { name: "Favorites" }),
+      screen.getByRole("heading", { name: "Favorite games" }),
     ).toBeInTheDocument();
   });
 });
@@ -590,9 +594,9 @@ describe("running clients workspace", () => {
     expect(screen.getByText("512.0 MiB")).toBeInTheDocument();
     expect(await screen.findByText("Roblox Fixture")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Focus Roblox Fixture" }));
+    await user.click(screen.getByRole("button", { name: "Show Roblox Fixture" }));
     await waitFor(() => expect(api.focusWindow).toHaveBeenCalledWith("0xabc"));
-    expect(await screen.findByText("Window focused")).toBeInTheDocument();
+    expect(await screen.findByText("Brought the game window to the front")).toBeInTheDocument();
   });
 
   it("explains when process monitoring is unsupported", async () => {
@@ -611,7 +615,7 @@ describe("running clients workspace", () => {
 
     await user.click(screen.getByRole("button", { name: "Open games" }));
     expect(
-      await screen.findByText(/Live process monitoring is available on Linux/),
+      await screen.findByText(/can only see open games on Linux/),
     ).toBeInTheDocument();
     expect(api.scanClients).not.toHaveBeenCalled();
   });
@@ -623,23 +627,23 @@ describe("backup and restore workspace", () => {
     await renderReady();
     await user.click(screen.getByRole("button", { name: "Save a copy" }));
 
-    await user.type(screen.getByLabelText("Backup password"), "backup-pass");
-    await user.type(screen.getByLabelText("Confirm backup password"), "other-pass");
-    await user.click(screen.getByRole("button", { name: "Export backup" }));
-    expect(await screen.findByText("Backup passwords do not match.")).toBeInTheDocument();
+    await user.type(screen.getByLabelText("Password for this backup"), "backup-pass");
+    await user.type(screen.getByLabelText("Type the password again"), "other-pass");
+    await user.click(screen.getByRole("button", { name: "Save backup" }));
+    expect(await screen.findByText("The backup passwords are not the same. Try again.")).toBeInTheDocument();
     expect(api.exportBackup).not.toHaveBeenCalled();
 
-    await user.clear(screen.getByLabelText("Confirm backup password"));
-    await user.type(screen.getByLabelText("Confirm backup password"), "backup-pass");
+    await user.clear(screen.getByLabelText("Type the password again"));
+    await user.type(screen.getByLabelText("Type the password again"), "backup-pass");
     chooseBackupDestinationMock.mockResolvedValueOnce("/tmp/althive-backup.json");
-    await user.click(screen.getByRole("button", { name: "Export backup" }));
+    await user.click(screen.getByRole("button", { name: "Save backup" }));
     await waitFor(() =>
       expect(api.exportBackup).toHaveBeenCalledWith(
         "/tmp/althive-backup.json",
         "backup-pass",
       ),
     );
-    expect(await screen.findByText("Backup exported")).toBeInTheDocument();
+    expect(await screen.findByText("Backup saved")).toBeInTheDocument();
   });
 
   it("rejects legacy RAM-encrypted files with a clear message", async () => {
@@ -653,7 +657,7 @@ describe("backup and restore workspace", () => {
 
     await user.click(screen.getByRole("button", { name: "Choose file" }));
     expect(await screen.findByText("/tmp/accountdata.json")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Import accounts" }));
+    await user.click(screen.getByRole("button", { name: "Add accounts" }));
     expect(
       await screen.findByText(/This old locked accounts file cannot be opened/),
     ).toBeInTheDocument();
@@ -673,12 +677,12 @@ describe("backup and restore workspace", () => {
     await user.click(screen.getByRole("button", { name: "Choose file" }));
     await screen.findByText("/tmp/accountdata.json");
     await user.click(
-      screen.getByRole("radio", { name: /Replace — remove accounts/ }),
+      screen.getByRole("radio", { name: /Replace all my accounts/ }),
     );
-    await user.click(screen.getByRole("button", { name: "Import accounts" }));
+    await user.click(screen.getByRole("button", { name: "Add accounts" }));
 
     const confirmDialog = openDialog();
-    await within(confirmDialog).findByRole("heading", { name: "Replace all accounts?" });
+    await within(confirmDialog).findByRole("heading", { name: "Replace all your accounts?" });
     expect(api.importAccounts).not.toHaveBeenCalled();
     await user.click(within(confirmDialog).getByRole("button", { name: "Replace accounts" }));
     await waitFor(() =>
@@ -689,9 +693,9 @@ describe("backup and restore workspace", () => {
       ),
     );
     expect(
-      await screen.findByText("Imported 2 new and updated 0 accounts; skipped 1."),
+      await screen.findByText("Added 2 new accounts and updated 0. Skipped 1."),
     ).toBeInTheDocument();
-    expect(screen.getByText("Total 3 · added 2 · updated 0 · skipped 1")).toBeInTheDocument();
+    expect(screen.getByText("In the file: 3 · new: 2 · updated: 0 · skipped: 1")).toBeInTheDocument();
   });
 });
 
@@ -702,22 +706,23 @@ describe("settings workspace", () => {
     await renderReady();
     await user.click(screen.getByRole("button", { name: "Settings" }));
 
-    const refresh = screen.getByLabelText("Refresh interval (seconds)");
+    await user.click(screen.getByText("More options"));
+    const refresh = screen.getByLabelText("Checking open games");
     await user.clear(refresh);
     await user.type(refresh, "61");
-    await user.click(screen.getByRole("button", { name: "Save settings" }));
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
     expect(
-      await screen.findByText("Enter a refresh interval between 1 and 60."),
+      await screen.findByText("Please pick a number from 1 to 60."),
     ).toBeInTheDocument();
     expect(updateSettings).not.toHaveBeenCalled();
 
     await user.clear(refresh);
     await user.type(refresh, "30");
-    await user.selectOptions(screen.getByLabelText("Theme"), "dark");
+    await user.selectOptions(screen.getByLabelText("Colors"), "dark");
     await user.selectOptions(screen.getByLabelText("Language"), "de");
-    await user.type(screen.getByLabelText("Custom launcher path"), "/usr/bin/sober");
-    await user.click(screen.getByRole("checkbox", { name: /Reduce motion/ }));
-    await user.click(screen.getByRole("button", { name: "Save settings" }));
+    await user.type(screen.getByLabelText("Roblox location (optional)"), "/usr/bin/sober");
+    await user.click(screen.getByRole("checkbox", { name: /Less animation/ }));
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
 
     await waitFor(() =>
       expect(updateSettings).toHaveBeenCalledWith({
@@ -750,17 +755,17 @@ describe("diagnostics workspace", () => {
     const diagnostics = "AltHive 0.1.0\nPlatform: linux (x86_64)\n";
     expect(await screen.findByText(/AltHive 0\.1\.0/)).toBeInTheDocument();
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Copy report" })).toBeEnabled(),
+      expect(screen.getByRole("button", { name: "Copy info" })).toBeEnabled(),
     );
-    await user.click(screen.getByRole("button", { name: "Copy report" }));
+    await user.click(screen.getByRole("button", { name: "Copy info" }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(diagnostics));
-    expect(await screen.findByText("Report copied")).toBeInTheDocument();
+    expect(await screen.findByText("Info copied")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Save report" }));
+    await user.click(screen.getByRole("button", { name: "Save info" }));
     await waitFor(() =>
       expect(api.exportDiagnostics).toHaveBeenCalledWith("/tmp/althive-report.txt"),
     );
-    expect(await screen.findByText("Report saved")).toBeInTheDocument();
+    expect(await screen.findByText("Info saved")).toBeInTheDocument();
   });
 });
 

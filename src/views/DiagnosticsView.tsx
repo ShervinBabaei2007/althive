@@ -78,9 +78,9 @@ export function DiagnosticsView({
     }
   }
 
-  const available = (value: boolean) => (
+  const works = (value: boolean) => (
     <span className={`badge ${value ? "badge-healthy" : "badge-neutral"}`}>
-      {value ? t("app.available") : t("app.unavailable")}
+      {value ? t("diag.works") : t("diag.notAvailable")}
     </span>
   );
 
@@ -98,38 +98,56 @@ export function DiagnosticsView({
             {t("diag.refresh")}
           </button>
         </div>
-        <dl className="grid grid-cols-1 gap-3 p-4 sm:grid-cols-2 lg:grid-cols-3">
-          <div className="rounded-lg border border-line bg-surface-2 p-3">
-            <dt className="text-xs text-muted">{t("diag.version")}</dt>
-            <dd className="mt-1 font-medium">{report.appVersion}</dd>
-          </div>
-          <div className="rounded-lg border border-line bg-surface-2 p-3">
-            <dt className="text-xs text-muted">{t("diag.platform")}</dt>
-            <dd className="mt-1 font-medium">{report.platform}</dd>
-          </div>
-          <div className="rounded-lg border border-line bg-surface-2 p-3">
-            <dt className="text-xs text-muted">{t("diag.arch")}</dt>
-            <dd className="mt-1 font-medium">{report.arch}</dd>
-          </div>
-          <div className="rounded-lg border border-line bg-surface-2 p-3">
-            <dt className="text-xs text-muted">{t("diag.process")}</dt>
-            <dd className="mt-1">{available(report.processMonitoring)}</dd>
-          </div>
-          <div className="rounded-lg border border-line bg-surface-2 p-3">
-            <dt className="text-xs text-muted">{t("diag.windows")}</dt>
-            <dd className="mt-1">{available(report.windowManagement)}</dd>
-          </div>
-          <div className="rounded-lg border border-line bg-surface-2 p-3">
-            <dt className="text-xs text-muted">{t("diag.vault")}</dt>
-            <dd className="mt-1">{available(report.vaultInitialized)}</dd>
-          </div>
-          <div className="rounded-lg border border-line bg-surface-2 p-3">
-            <dt className="text-xs text-muted">{t("diag.launcher")}</dt>
-            <dd className="mt-1 font-medium">
-              {report.launcherKind ?? <span className="text-muted">{t("diag.notDetected")}</span>}
-            </dd>
-          </div>
-        </dl>
+        <div className="flex flex-col gap-3 p-4">
+          <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="rounded-lg border border-line bg-surface-2 p-3">
+              <dt className="text-xs text-muted">{t("diag.process")}</dt>
+              <dd className="mt-1">{works(report.processMonitoring)}</dd>
+            </div>
+            <div className="rounded-lg border border-line bg-surface-2 p-3">
+              <dt className="text-xs text-muted">{t("diag.windows")}</dt>
+              <dd className="mt-1">{works(report.windowManagement)}</dd>
+            </div>
+            <div className="rounded-lg border border-line bg-surface-2 p-3">
+              <dt className="text-xs text-muted">{t("diag.launcher")}</dt>
+              <dd className="mt-1 font-medium">
+                {report.launcherKind ?? (
+                  <span className="text-muted">{t("diag.notDetected")}</span>
+                )}
+              </dd>
+            </div>
+            <div className="rounded-lg border border-line bg-surface-2 p-3">
+              <dt className="text-xs text-muted">{t("diag.vault")}</dt>
+              <dd className="mt-1">
+                <span
+                  className={`badge ${report.vaultInitialized ? "badge-healthy" : "badge-neutral"}`}
+                >
+                  {report.vaultInitialized ? t("diag.savedSafely") : t("diag.notSetUp")}
+                </span>
+              </dd>
+            </div>
+          </dl>
+
+          <details className="more-panel">
+            <summary>{t("diag.moreDetails")}</summary>
+            <div className="more-panel-body">
+              <dl className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div>
+                  <dt className="text-xs text-muted">{t("diag.version")}</dt>
+                  <dd className="mt-0.5 text-sm font-medium">{report.appVersion}</dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-muted">{t("diag.platform")}</dt>
+                  <dd className="mt-0.5 text-sm font-medium">{report.platform}</dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-muted">{t("diag.arch")}</dt>
+                  <dd className="mt-0.5 text-sm font-medium">{report.arch}</dd>
+                </div>
+              </dl>
+            </div>
+          </details>
+        </div>
       </section>
 
       <section className="panel" aria-labelledby="diagnostics-report-heading">
@@ -158,8 +176,8 @@ export function DiagnosticsView({
             </button>
           </div>
         </div>
-        <div className="p-4">
-          <p className="mb-2 text-xs text-muted">{t("diag.reportHint")}</p>
+        <div className="flex flex-col gap-2 p-4">
+          <p className="text-xs text-muted">{t("diag.reportHint")}</p>
           {loading ? (
             <Spinner label={t("diag.loading")} />
           ) : (
