@@ -40,10 +40,10 @@ The frontend has been redesigned for simplicity: a warm cream/terracotta palette
 | --- | --- | --- |
 | Rust format | `cargo fmt --all -- --check` | Pass |
 | Rust lint | `cargo clippy -p althive-core --all-targets -- -D warnings` | Pass |
-| Rust tests | `cargo test -p althive-core` | 69 passed, 0 failed |
+| Rust tests | `cargo test -p althive-core` (CI) | 72 passed on Linux, 66 passed on Windows, 0 failed |
 | TypeScript | `npm run typecheck` | Pass |
 | ESLint | `npm run lint` | Pass |
-| Frontend tests | `npm test` | 28 passed across 3 files |
+| Frontend tests | `npm test` | 29 passed across 3 files |
 | Frontend production build | `npm run build` | Pass |
 | npm vulnerability audit | `npm audit --audit-level=high` | 0 vulnerabilities |
 | Tauri CLI config inspection | `npm run tauri -- info` | Config parsed; CSP/devUrl/framework detected |
@@ -110,6 +110,8 @@ Optimizations applied during M7: vault save/encrypted export now serialize borro
 - `026c7f6` feat(views): simplify remaining views with friendly cards and plain wording
 - `0c638e6` docs(development): record simplified UI milestone and current checks
 - `a5838b1` ci(build): validate frontend and Rust checks on pushes and pull requests
+- `22fb73a`..`1cfadd3` v0.12.1 multi-instance fix and release notes
+- `a9224b7`..`0c9df43` v0.12.2 low-end graphics mode, version bump, and release notes
 
 ## Remaining issues and limitations
 
