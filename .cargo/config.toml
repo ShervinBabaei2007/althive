@@ -1,0 +1,7 @@
+# Windows-GNU links the Tauri cdylib with --export-all-symbols, and the
+# combined symbol surface exceeds the 16-bit PE export ordinal limit
+# (tauri-apps/tauri#10843, rust-lang/rust#92212). The desktop executable
+# statically links the rlib, so excluding the DLL's auto-exported symbols
+# is safe. Scoped to this target; MSVC and Linux builds are unaffected.
+[target.x86_64-pc-windows-gnu]
+rustflags = ["-C", "link-arg=-Wl,--exclude-all-symbols"]
