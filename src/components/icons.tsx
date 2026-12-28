@@ -12,7 +12,7 @@ function Svg({ size = 18, children, ...props }: IconProps & { children: ReactNod
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth={1.7}
+      strokeWidth={2}
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
@@ -26,54 +26,53 @@ function Svg({ size = 18, children, ...props }: IconProps & { children: ReactNod
 
 export const IconDashboard = (p: IconProps) => (
   <Svg {...p}>
-    <rect x="3" y="3" width="7" height="7" rx="1.5" />
-    <rect x="14" y="3" width="7" height="7" rx="1.5" />
-    <rect x="3" y="14" width="7" height="7" rx="1.5" />
-    <rect x="14" y="14" width="7" height="7" rx="1.5" />
+    <path d="M3.5 10.5 12 3.5l8.5 7" />
+    <path d="M5.5 9.25V20h13V9.25" />
+    <path d="M9.75 20v-5.5h4.5V20" />
   </Svg>
 );
 
 export const IconAccounts = (p: IconProps) => (
   <Svg {...p}>
-    <circle cx="9" cy="8" r="3.2" />
-    <path d="M3.5 20c.6-3.3 2.8-5 5.5-5s4.9 1.7 5.5 5" />
-    <path d="M16 5.6a3 3 0 0 1 0 5.8M17.5 15.4c1.8.5 3 1.9 3.3 4.1" />
+    <circle cx="9" cy="7.75" r="3.25" />
+    <path d="M3.25 20v-1.4a5.75 5.75 0 0 1 11.5 0V20" />
+    <circle cx="17.25" cy="9.25" r="2.4" />
+    <path d="M16.35 14.85a4.6 4.6 0 0 1 4.4 4.05V20" />
   </Svg>
 );
 
 export const IconGames = (p: IconProps) => (
   <Svg {...p}>
-    <path d="M7 7h10a4.5 4.5 0 0 1 4.4 5.4l-.8 4A3 3 0 0 1 15.8 17l-1.3-1.7h-5L8.2 17a3 3 0 0 1-4.8-.6l-.8-4A4.5 4.5 0 0 1 7 7Z" />
-    <path d="M8 10.5v3M6.5 12h3M15.5 11h.01M17.5 13h.01" />
+    <path d="M6.75 7h10.5A4.75 4.75 0 0 1 22 11.75v2.6a3.65 3.65 0 0 1-6.55 2.2l-1.05-1.3H9.6l-1.05 1.3A3.65 3.65 0 0 1 2 14.35v-2.6A4.75 4.75 0 0 1 6.75 7Z" />
+    <path d="M7.25 10.25v3.5M5.5 12h3.5M15.75 10.75h.01M18.25 13.25h.01" />
   </Svg>
 );
 
 export const IconClients = (p: IconProps) => (
   <Svg {...p}>
-    <path d="M3 12h4l2.2-6 4.2 12 2.3-6H21" />
+    <rect x="2.5" y="4.75" width="19" height="12.5" rx="2" />
+    <path d="M8.5 20.75h7M12 17.25v3.5" />
+    <path d="M10.5 8.5v5l4.25-2.5-4.25-2.5Z" />
   </Svg>
 );
 
 export const IconBackup = (p: IconProps) => (
   <Svg {...p}>
-    <path d="M4 8.5 12 4l8 4.5v7L12 20l-8-4.5v-7Z" />
-    <path d="m4 8.5 8 4.5 8-4.5M12 13v7" />
+    <rect x="8.5" y="8.5" width="11.5" height="11.5" rx="2" />
+    <path d="M15.5 8.5V6.25a2 2 0 0 0-2-2H6.25a2 2 0 0 0-2 2V13.5a2 2 0 0 0 2 2H8.5" />
   </Svg>
 );
 
 export const IconSettings = (p: IconProps) => (
   <Svg {...p}>
-    <path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h7M15 18h5" />
-    <circle cx="15" cy="6" r="2" />
-    <circle cx="9" cy="12" r="2" />
-    <circle cx="13" cy="18" r="2" />
+    <circle cx="12" cy="12" r="3" />
+    <path d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 0 0 2.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 0 0 1.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 0 0-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 0 0-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 0 0-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 0 0-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 0 0 1.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065Z" />
   </Svg>
 );
 
 export const IconDiagnostics = (p: IconProps) => (
   <Svg {...p}>
-    <path d="M4 5h16v14H4z" />
-    <path d="m7.5 10 2 2-2 2M12.5 14h4" />
+    <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />
   </Svg>
 );
 

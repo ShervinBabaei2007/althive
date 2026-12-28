@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useRef, useState, type ComponentType } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ComponentType,
+  type CSSProperties,
+} from "react";
 
 import { bridge } from "./bridge";
 import {
@@ -73,6 +80,7 @@ interface NavItem {
   labelKey: TranslationKey;
   subtitleKey: TranslationKey;
   Icon: ComponentType<IconProps>;
+  accent: string;
 }
 
 const PRIMARY_NAV_ITEMS: NavItem[] = [
@@ -81,24 +89,28 @@ const PRIMARY_NAV_ITEMS: NavItem[] = [
     labelKey: "nav.dashboard",
     subtitleKey: "view.dashboard.subtitle",
     Icon: IconDashboard,
+    accent: "#f59e0b",
   },
   {
     key: "accounts",
     labelKey: "nav.accounts",
     subtitleKey: "view.accounts.subtitle",
     Icon: IconAccounts,
+    accent: "#3b82f6",
   },
   {
     key: "games",
     labelKey: "nav.games",
     subtitleKey: "view.games.subtitle",
     Icon: IconGames,
+    accent: "#22c55e",
   },
   {
     key: "clients",
     labelKey: "nav.clients",
     subtitleKey: "view.clients.subtitle",
     Icon: IconClients,
+    accent: "#a855f7",
   },
 ];
 
@@ -108,24 +120,28 @@ const MORE_NAV_ITEMS: NavItem[] = [
     labelKey: "nav.backup",
     subtitleKey: "view.backup.subtitle",
     Icon: IconBackup,
+    accent: "#14b8a6",
   },
   {
     key: "settings",
     labelKey: "nav.settings",
     subtitleKey: "view.settings.subtitle",
     Icon: IconSettings,
+    accent: "#94a3b8",
   },
   {
     key: "safety",
     labelKey: "nav.safety",
     subtitleKey: "view.safety.subtitle",
     Icon: IconShield,
+    accent: "#fb923c",
   },
   {
     key: "diagnostics",
     labelKey: "nav.diagnostics",
     subtitleKey: "view.diagnostics.subtitle",
     Icon: IconDiagnostics,
+    accent: "#ec4899",
   },
 ];
 
@@ -700,13 +716,14 @@ function AppContent({ onLanguageChange }: AppContentProps) {
           <nav aria-label={t("nav.workspace")}>
             <div className="nav-section-label">{t("nav.workspace")}</div>
             <ul className="nav-list">
-              {PRIMARY_NAV_ITEMS.map(({ key, labelKey, Icon }) => (
+              {PRIMARY_NAV_ITEMS.map(({ key, labelKey, Icon, accent }) => (
                 <li key={key}>
                   <button
                     type="button"
                     className="nav-item"
                     aria-current={activeView === key ? "page" : undefined}
                     onClick={() => navigateTo(key)}
+                    style={{ "--nav-accent": accent } as CSSProperties}
                   >
                     <Icon size={18} />
                     <span>{t(labelKey)}</span>
@@ -717,13 +734,14 @@ function AppContent({ onLanguageChange }: AppContentProps) {
             <div className="nav-divider" aria-hidden="true" />
             <div className="nav-section-label">{t("nav.more")}</div>
             <ul className="nav-list">
-              {MORE_NAV_ITEMS.map(({ key, labelKey, Icon }) => (
+              {MORE_NAV_ITEMS.map(({ key, labelKey, Icon, accent }) => (
                 <li key={key}>
                   <button
                     type="button"
                     className="nav-item"
                     aria-current={activeView === key ? "page" : undefined}
                     onClick={() => navigateTo(key)}
+                    style={{ "--nav-accent": accent } as CSSProperties}
                   >
                     <Icon size={18} />
                     <span>{t(labelKey)}</span>
