@@ -12,6 +12,9 @@ coverage/
 /reference/
 /*.zip
 
+# Private product and design notes
+/product-notes/
+
 # Local environment and tooling
 .env
 .env.*
