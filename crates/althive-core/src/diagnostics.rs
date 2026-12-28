@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::CoreError;
 use crate::launch::{detect_runner, RunnerKind};
 use crate::paths::AppPaths;
+use crate::vault::{self, KdfConfig};
 use crate::{process, window};
 
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -18,10 +19,14 @@ pub struct CapabilityReport {
     pub window_management: bool,
     pub launcher_kind: Option<RunnerKind>,
     pub vault_initialized: bool,
+    /// True when the vault on disk uses older key derivation settings.
+    pub vault_upgrade_available: bool,
 }
 
 impl CapabilityReport {
     pub fn collect(paths: &AppPaths, launcher_kind: Option<RunnerKind>) -> Self {
+        let vault_upgrade_available = vault::read_envelope_kdf(&paths.vault_path())
+            .is_some_and(|kdf| kdf != KdfConfig::default());
         Self {
             app_version: APP_VERSION.into(),
             platform: std::env::consts::OS.into(),
@@ -30,6 +35,7 @@ impl CapabilityReport {
             window_management: window::window_management_available(),
             launcher_kind,
             vault_initialized: paths.vault_path().exists(),
+            vault_upgrade_available,
         }
     }
 
@@ -39,7 +45,7 @@ impl CapabilityReport {
             .map(runner_label)
             .unwrap_or("not detected");
         format!(
-            "AltHive {}\nPlatform: {} ({})\nProcess monitoring: {}\nWindow management: {}\nLauncher: {}\nVault initialized: {}\n",
+            "AltHive {}\nPlatform: {} ({})\nProcess monitoring: {}\nWindow management: {}\nLauncher: {}\nVault initialized: {}\nVault upgrade available: {}\n",
             self.app_version,
             self.platform,
             self.arch,
@@ -47,6 +53,7 @@ impl CapabilityReport {
             yes_no(self.window_management),
             launcher,
             yes_no(self.vault_initialized),
+            yes_no(self.vault_upgrade_available),
         )
     }
 }
@@ -123,5 +130,34 @@ mod tests {
         let report = CapabilityReport::collect(&paths, None);
         assert!(report.render_text().contains("Launcher: not detected"));
         assert!(!report.vault_initialized);
+    }
+
+    #[test]
+    fn report_flags_an_upgradable_vault() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = AppPaths::rooted(dir.path().to_path_buf());
+        // An older vault written with cheap test KDF settings.
+        let cheap = vault::KdfConfig {
+            memory_kib: 1_024,
+            iterations: 1,
+            parallelism: 1,
+        };
+        let bytes = vault::encrypt_accounts_with_password(&[], "strong-password-1", cheap).unwrap();
+        std::fs::write(paths.vault_path(), &bytes).unwrap();
+
+        let report = CapabilityReport::collect(&paths, None);
+        assert!(report.vault_initialized);
+        assert!(report.vault_upgrade_available);
+        assert!(report.render_text().contains("Vault upgrade available: available"));
+
+        let current = vault::encrypt_accounts_with_password(
+            &[],
+            "strong-password-1",
+            vault::KdfConfig::default(),
+        )
+        .unwrap();
+        std::fs::write(paths.vault_path(), current).unwrap();
+        let report = CapabilityReport::collect(&paths, None);
+        assert!(!report.vault_upgrade_available);
     }
 }

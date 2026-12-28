@@ -11,12 +11,39 @@ pub const MAX_USERNAME_CHARS: usize = 64;
 pub const MAX_DISPLAY_NAME_CHARS: usize = 128;
 pub const MAX_TOKEN_LEN: usize = 16_384;
 pub const MIN_TOKEN_LEN: usize = 8;
-pub const MIN_PASSWORD_CHARS: usize = 8;
+pub const MIN_PASSWORD_CHARS: usize = 12;
+pub const MIN_PASSPHRASE_WORDS: usize = 4;
 pub const MAX_PASSWORD_CHARS: usize = 256;
 pub const MAX_JOB_ID_LEN: usize = 128;
 pub const MAX_PRIVATE_CODE_LEN: usize = 512;
 pub const MAX_SEARCH_QUERY_CHARS: usize = 100;
 pub const MAX_RUNNER_COMMAND_CHARS: usize = 512;
+
+/// Small local blocklist of common passwords; the passphrase never leaves the computer.
+const COMMON_PASSWORDS: &[&str] = &[
+    "password",
+    "password1",
+    "password12",
+    "password123",
+    "passwort",
+    "passwort123",
+    "12345678",
+    "123456789",
+    "1234567890",
+    "qwerty123",
+    "letmein123",
+    "welcome123",
+    "admin1234",
+    "iloveyou1",
+    "dragon123",
+    "monkey123",
+    "football1",
+    "sunshine1",
+    "princess1",
+    "hunter2",
+    "roblox123",
+    "abcdef123",
+];
 
 pub fn normalize_security_token(raw: &str) -> Result<String, CoreError> {
     let trimmed = raw.trim();
@@ -164,11 +191,18 @@ pub fn generate_tracker_id() -> String {
     value.to_string()
 }
 
+/// Validates a new vault or backup passphrase.
+///
+/// A passphrase is acceptable when it is at least `MIN_PASSWORD_CHARS`
+/// characters long or a phrase of at least `MIN_PASSPHRASE_WORDS` words.
+/// Existing vaults keep whatever passphrase they were created with; this rule
+/// applies when creating a vault or choosing a new passphrase.
 pub fn validate_password(password: &str) -> Result<(), CoreError> {
     let length = password.chars().count();
-    if length < MIN_PASSWORD_CHARS {
+    let words = password.split_whitespace().count();
+    if length < MIN_PASSWORD_CHARS && words < MIN_PASSPHRASE_WORDS {
         return Err(CoreError::InvalidInput(format!(
-            "Password must be at least {MIN_PASSWORD_CHARS} characters"
+            "Use at least {MIN_PASSWORD_CHARS} characters or {MIN_PASSPHRASE_WORDS} words"
         )));
     }
     if length > MAX_PASSWORD_CHARS {
@@ -179,6 +213,11 @@ pub fn validate_password(password: &str) -> Result<(), CoreError> {
     if password.chars().all(char::is_whitespace) {
         return Err(CoreError::InvalidInput(
             "Password cannot be only whitespace".into(),
+        ));
+    }
+    if COMMON_PASSWORDS.contains(&password.trim().to_lowercase().as_str()) {
+        return Err(CoreError::InvalidInput(
+            "This password is too common. Try four random words.".into(),
         ));
     }
     Ok(())
@@ -314,5 +353,26 @@ mod tests {
         assert!(validate_password("short").is_err());
         assert!(validate_password("        ").is_err());
         assert!(validate_password("long-enough-password").is_ok());
+        assert!(validate_password("eleven char").is_err());
+    }
+
+    #[test]
+    fn password_policy_accepts_word_phrases() {
+        assert!(validate_password("aa bb cc dd").is_ok());
+        assert!(validate_password("correct horse battery staple").is_ok());
+        assert!(validate_password("three word phrase").is_err());
+    }
+
+    #[test]
+    fn password_policy_rejects_common_passwords() {
+        assert!(validate_password("password123").is_err());
+        assert!(validate_password(" Passwort123 ").is_err());
+        assert!(validate_password("banana12345").is_ok());
+    }
+
+    #[test]
+    fn password_policy_keeps_maximum_length() {
+        assert!(validate_password(&"x".repeat(256)).is_ok());
+        assert!(validate_password(&"x".repeat(257)).is_err());
     }
 }

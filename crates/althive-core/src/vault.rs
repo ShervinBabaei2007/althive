@@ -22,6 +22,10 @@ pub const VAULT_VERSION: u32 = 1;
 pub const MAX_VAULT_BYTES: u64 = 64 * 1024 * 1024;
 pub const MAX_ACCOUNTS: usize = 5_000;
 
+/// Upper bound on `memory_kib * iterations` accepted from an envelope.
+/// Bounds the work a hostile or damaged file can request at unlock time.
+pub const MAX_KDF_WORK: u64 = 512 * 1024;
+
 const KDF_ALGORITHM: &str = "argon2id";
 const SALT_LEN: usize = 16;
 const NONCE_LEN: usize = 12;
@@ -37,10 +41,11 @@ pub struct KdfConfig {
 
 impl Default for KdfConfig {
     fn default() -> Self {
-        // OWASP's baseline Argon2id configuration for interactive logins.
+        // Raised from the OWASP interactive baseline (19 MiB, t=2) after the
+        // 0.13.0 calibration; see product-notes/spike-results.md.
         Self {
-            memory_kib: 19_456,
-            iterations: 2,
+            memory_kib: 65_536,
+            iterations: 3,
             parallelism: 1,
         }
     }
@@ -61,6 +66,24 @@ impl KdfConfig {
         if !(1..=8).contains(&self.parallelism) {
             return Err(CoreError::Crypto(
                 "Unsupported key derivation parallelism setting".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Total derivation work requested by this configuration.
+    pub fn work(&self) -> u64 {
+        u64::from(self.memory_kib) * u64::from(self.iterations)
+    }
+
+    /// Rejects configurations whose work exceeds the envelope ceiling.
+    ///
+    /// Reads use this to reject hostile or damaged files; AltHive itself only
+    /// ever writes configurations well below the ceiling.
+    pub fn validate_work_cap(&self) -> Result<(), CoreError> {
+        if self.work() > MAX_KDF_WORK {
+            return Err(CoreError::VaultCorrupt(
+                "The vault file has key derivation settings that are too large".into(),
             ));
         }
         Ok(())
@@ -206,6 +229,49 @@ impl Vault {
                 }
             }
         }
+    }
+
+    /// Re-encrypts the vault with a new passphrase and fresh salt.
+    ///
+    /// `new_password` of `None` keeps the current passphrase but still rotates
+    /// the salt and upgrades the KDF settings, which is how older vaults get
+    /// the "make my vault stronger" treatment.
+    pub fn change_passphrase(
+        &mut self,
+        current: &str,
+        new_password: Option<&str>,
+    ) -> Result<(), CoreError> {
+        let candidate = derive_key(current, &self.salt, self.kdf)?;
+        if *candidate != *self.key {
+            return Err(CoreError::VaultAuthFailed(
+                "The current password is not right".into(),
+            ));
+        }
+        let next = new_password.unwrap_or(current);
+        if let Some(password) = new_password {
+            validation::validate_password(password)?;
+        }
+
+        let salt = generate_salt();
+        let kdf = KdfConfig::default();
+        self.key = derive_key(next, &salt, kdf)?;
+        self.salt = salt;
+        self.kdf = kdf;
+        self.save()?;
+
+        // Confirm the rewritten vault opens with the new settings.
+        let verified = Vault::open(&self.path, next)?;
+        if verified.accounts().len() != self.accounts.len() {
+            return Err(CoreError::Storage(
+                "The vault did not reopen after the password change".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    /// True when the vault was not created with the current default KDF settings.
+    pub fn needs_kdf_upgrade(&self) -> bool {
+        self.kdf != KdfConfig::default()
     }
 
     pub fn save(&mut self) -> Result<(), CoreError> {
@@ -484,6 +550,7 @@ fn derive_key(
     kdf: KdfConfig,
 ) -> Result<Zeroizing<[u8; KEY_LEN]>, CoreError> {
     kdf.validate()?;
+    kdf.validate_work_cap()?;
     if salt.len() < 8 {
         return Err(CoreError::Crypto("Invalid key derivation salt".into()));
     }
@@ -680,6 +747,20 @@ pub fn decrypt_accounts_with_password(
     validate_loaded_accounts(data.accounts)
 }
 
+/// Reads the KDF settings from a vault envelope header without a password.
+///
+/// Used by diagnostics to tell users when an older vault can be upgraded.
+pub fn read_envelope_kdf(path: &Path) -> Option<KdfConfig> {
+    let data = atomic_io::read_bounded(path, MAX_VAULT_BYTES).ok()?;
+    let envelope: serde_json::Value = serde_json::from_slice(&data).ok()?;
+    let kdf = envelope.get("kdf")?;
+    Some(KdfConfig {
+        memory_kib: kdf.get("memoryKib")?.as_u64()? as u32,
+        iterations: kdf.get("iterations")?.as_u64()? as u32,
+        parallelism: kdf.get("parallelism")?.as_u64()? as u32,
+    })
+}
+
 /// Returns true when the JSON bytes look like an AltHive vault envelope.
 pub fn is_envelope_candidate(data: &[u8]) -> bool {
     let trimmed = trim_ascii_start(data);
@@ -723,6 +804,81 @@ mod tests {
     #[test]
     fn default_kdf_parameters_are_valid() {
         KdfConfig::default().validate().unwrap();
+        KdfConfig::default().validate_work_cap().unwrap();
+        assert!(KdfConfig::default().work() <= MAX_KDF_WORK);
+    }
+
+    #[test]
+    fn oversized_envelope_kdf_is_rejected() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vault.json");
+        let password = "strong-password-1";
+        Vault::create_with_config(&path, password, cheap_kdf()).unwrap();
+
+        // Claim the old maximum work: 262,144 KiB x 10 passes exceeds the cap.
+        let mut envelope: serde_json::Value =
+            serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        envelope["kdf"]["memoryKib"] = serde_json::Value::from(262_144u32);
+        envelope["kdf"]["iterations"] = serde_json::Value::from(10u32);
+        fs::write(&path, serde_json::to_vec(&envelope).unwrap()).unwrap();
+
+        let error = Vault::open(&path, password).unwrap_err();
+        assert!(matches!(error, CoreError::VaultCorrupt(_)));
+    }
+
+    #[test]
+    fn change_passphrase_rotates_salt_and_upgrades_kdf() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vault.json");
+        let mut vault = Vault::create_with_config(&path, "strong-password-1", cheap_kdf()).unwrap();
+        vault
+            .upsert_validated(synthetic_account(1, "First", "synthetic-token-111"))
+            .unwrap();
+        let old_salt = vault.salt.clone();
+        assert!(vault.needs_kdf_upgrade());
+
+        vault
+            .change_passphrase("strong-password-1", Some("four random words here"))
+            .unwrap();
+        assert!(!vault.needs_kdf_upgrade());
+        assert_ne!(vault.salt, old_salt);
+
+        let reopened = Vault::open(&path, "four random words here").unwrap();
+        assert_eq!(reopened.accounts().len(), 1);
+        assert_eq!(reopened.kdf, KdfConfig::default());
+
+        let wrong = Vault::open(&path, "strong-password-1").unwrap_err();
+        assert!(matches!(wrong, CoreError::VaultAuthFailed(_)));
+    }
+
+    #[test]
+    fn change_passphrase_without_new_password_keeps_the_passphrase() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vault.json");
+        let mut vault = Vault::create_with_config(&path, "strong-password-1", cheap_kdf()).unwrap();
+
+        vault.change_passphrase("strong-password-1", None).unwrap();
+        assert!(!vault.needs_kdf_upgrade());
+
+        let wrong = vault.change_passphrase("not-the-password", None).unwrap_err();
+        assert!(matches!(wrong, CoreError::VaultAuthFailed(_)));
+
+        let reopened = Vault::open(&path, "strong-password-1").unwrap();
+        assert_eq!(reopened.kdf, KdfConfig::default());
+    }
+
+    #[test]
+    fn change_passphrase_rejects_weak_new_passwords() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vault.json");
+        let mut vault = Vault::create_with_config(&path, "strong-password-1", cheap_kdf()).unwrap();
+
+        let error = vault
+            .change_passphrase("strong-password-1", Some("password123"))
+            .unwrap_err();
+        assert!(matches!(error, CoreError::InvalidInput(_)));
+        // The vault must be untouched after a rejected change.
+        assert!(Vault::open(&path, "strong-password-1").is_ok());
     }
 
     #[test]
