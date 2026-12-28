@@ -11,6 +11,7 @@ pub mod paths;
 pub mod process;
 pub mod roblox;
 pub mod settings;
+pub mod update;
 pub mod validation;
 pub mod vault;
 pub mod window;
