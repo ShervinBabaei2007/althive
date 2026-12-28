@@ -5,11 +5,16 @@ use serde::{Deserialize, Serialize};
 
 use crate::atomic_io;
 use crate::error::CoreError;
+use crate::library::LibraryGame;
 use crate::validation;
 
 pub const SUPPORTED_LANGUAGES: &[&str] = &["en", "de"];
 pub const MIN_REFRESH_SECONDS: u32 = 1;
 pub const MAX_REFRESH_SECONDS: u32 = 60;
+/// Accepted idle values for auto-lock in minutes; 0 disables auto-lock.
+pub const AUTO_LOCK_MINUTES_OPTIONS: &[u32] = &[0, 5, 15, 30];
+pub const DEFAULT_AUTO_LOCK_MINUTES: u32 = 15;
+pub const MAX_SKIPPED_VERSION_CHARS: usize = 64;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
@@ -18,6 +23,33 @@ pub enum ThemePreference {
     System,
     Dark,
     Light,
+}
+
+/// The last game launched with Play again; identifiers only, never secrets.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LastPlayedGame {
+    pub universe_id: i64,
+    pub place_id: i64,
+    pub name: String,
+    pub user_id: i64,
+}
+
+impl LastPlayedGame {
+    pub fn new(
+        universe_id: i64,
+        place_id: i64,
+        name: &str,
+        user_id: i64,
+    ) -> Result<Self, CoreError> {
+        let game = LibraryGame::new(universe_id, place_id, name)?;
+        Ok(Self {
+            universe_id: game.universe_id,
+            place_id: game.place_id,
+            name: game.name,
+            user_id: validation::validate_user_id(user_id)?,
+        })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -31,6 +63,17 @@ pub struct AppSettings {
     pub client_refresh_seconds: u32,
     pub multi_instance: bool,
     pub low_end_mode: bool,
+    /// Hides technical panels (game IDs, server options, raw diagnostics).
+    pub simple_mode: bool,
+    /// Idle minutes before the vault locks; 0 disables auto-lock.
+    pub auto_lock_minutes: u32,
+    pub lock_on_minimize: bool,
+    pub check_updates: bool,
+    /// Version the user chose not to be reminded about again.
+    pub skipped_update_version: String,
+    /// Onboarding: the no-login "Open in Roblox" path has been used once.
+    pub no_login_played: bool,
+    pub last_played_game: Option<LastPlayedGame>,
 }
 
 impl Default for AppSettings {
@@ -44,6 +87,13 @@ impl Default for AppSettings {
             client_refresh_seconds: 2,
             multi_instance: false,
             low_end_mode: false,
+            simple_mode: true,
+            auto_lock_minutes: DEFAULT_AUTO_LOCK_MINUTES,
+            lock_on_minimize: false,
+            check_updates: true,
+            skipped_update_version: String::new(),
+            no_login_played: false,
+            last_played_game: None,
         }
     }
 }
@@ -61,6 +111,19 @@ impl AppSettings {
             Ok(Some(value)) => self.launcher_command = value,
             _ => self.launcher_command.clear(),
         }
+        if !AUTO_LOCK_MINUTES_OPTIONS.contains(&self.auto_lock_minutes) {
+            self.auto_lock_minutes = DEFAULT_AUTO_LOCK_MINUTES;
+        }
+        if self.skipped_update_version.chars().count() > MAX_SKIPPED_VERSION_CHARS {
+            self.skipped_update_version.clear();
+        }
+        if let Some(last) = &self.last_played_game {
+            if LastPlayedGame::new(last.universe_id, last.place_id, &last.name, last.user_id)
+                .is_err()
+            {
+                self.last_played_game = None;
+            }
+        }
         self
     }
 
@@ -77,6 +140,24 @@ impl AppSettings {
             )));
         }
         validation::normalize_runner_command(&self.launcher_command)?;
+        if !AUTO_LOCK_MINUTES_OPTIONS.contains(&self.auto_lock_minutes) {
+            return Err(CoreError::InvalidInput(
+                "Auto-lock must be off, 5, 15, or 30 minutes".into(),
+            ));
+        }
+        if self.skipped_update_version.chars().count() > MAX_SKIPPED_VERSION_CHARS
+            || self
+                .skipped_update_version
+                .chars()
+                .any(|character| character.is_control())
+        {
+            return Err(CoreError::InvalidInput(
+                "The skipped update version is not valid".into(),
+            ));
+        }
+        if let Some(last) = &self.last_played_game {
+            LastPlayedGame::new(last.universe_id, last.place_id, &last.name, last.user_id)?;
+        }
         Ok(())
     }
 }
@@ -139,15 +220,8 @@ fn read_settings(path: &Path) -> Result<AppSettings, CoreError> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn missing_settings_use_defaults_and_updates_persist() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("settings.json");
-        let mut store = SettingsStore::load(&path).unwrap();
-        assert_eq!(store.get(), &AppSettings::default());
-        assert!(!path.exists());
-
-        let updated = AppSettings {
+    fn full_settings() -> AppSettings {
+        AppSettings {
             theme: ThemePreference::Dark,
             language: "de".into(),
             launcher_command: "/usr/bin/sober".into(),
@@ -156,7 +230,31 @@ mod tests {
             client_refresh_seconds: 5,
             multi_instance: true,
             low_end_mode: true,
-        };
+            simple_mode: false,
+            auto_lock_minutes: 30,
+            lock_on_minimize: true,
+            check_updates: false,
+            skipped_update_version: "0.14.0".into(),
+            no_login_played: true,
+            last_played_game: Some(LastPlayedGame {
+                universe_id: 500,
+                place_id: 201,
+                name: "Alpha Fixture".into(),
+                user_id: 1001,
+            }),
+        }
+    }
+
+    #[test]
+    fn missing_settings_use_defaults_and_updates_persist() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let mut store = SettingsStore::load(&path).unwrap();
+        let defaults = AppSettings::default();
+        assert_eq!(store.get(), &defaults);
+        assert!(!path.exists());
+
+        let updated = full_settings();
         store.update(updated.clone()).unwrap();
         let reloaded = SettingsStore::load(&path).unwrap();
         assert_eq!(reloaded.get(), &updated);
@@ -171,12 +269,34 @@ mod tests {
     }
 
     #[test]
+    fn old_settings_files_receive_new_defaults() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        // A 0.12.x settings file without the 0.13 fields.
+        fs::write(
+            &path,
+            br#"{"theme": "dark", "language": "de", "clientRefreshSeconds": 7}"#,
+        )
+        .unwrap();
+        let store = SettingsStore::load(&path).unwrap();
+        let loaded = store.get();
+        assert_eq!(loaded.theme, ThemePreference::Dark);
+        assert_eq!(loaded.language, "de");
+        assert_eq!(loaded.client_refresh_seconds, 7);
+        assert!(loaded.simple_mode);
+        assert_eq!(loaded.auto_lock_minutes, DEFAULT_AUTO_LOCK_MINUTES);
+        assert!(loaded.check_updates);
+        assert!(loaded.last_played_game.is_none());
+    }
+
+    #[test]
     fn invalid_values_are_rejected_when_updating() {
         let dir = tempfile::tempdir().unwrap();
         let mut store = SettingsStore::load(&dir.path().join("settings.json")).unwrap();
+        let base = full_settings();
         let bad_refresh = AppSettings {
             client_refresh_seconds: 0,
-            ..AppSettings::default()
+            ..base.clone()
         };
         assert!(matches!(
             store.update(bad_refresh),
@@ -184,12 +304,53 @@ mod tests {
         ));
         let bad_launcher = AppSettings {
             launcher_command: "bad\npath".into(),
-            ..AppSettings::default()
+            ..base.clone()
         };
         assert!(matches!(
             store.update(bad_launcher),
             Err(CoreError::InvalidInput(_))
         ));
+        let bad_auto_lock = AppSettings {
+            auto_lock_minutes: 7,
+            ..base.clone()
+        };
+        assert!(matches!(
+            store.update(bad_auto_lock),
+            Err(CoreError::InvalidInput(_))
+        ));
+        let bad_last_played = AppSettings {
+            last_played_game: Some(LastPlayedGame {
+                universe_id: 0,
+                place_id: 0,
+                name: "x".into(),
+                user_id: 0,
+            }),
+            ..base.clone()
+        };
+        assert!(matches!(
+            store.update(bad_last_played),
+            Err(CoreError::InvalidInput(_))
+        ));
+    }
+
+    #[test]
+    fn damaged_values_on_disk_fall_back_to_defaults() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let long_version = "a".repeat(MAX_SKIPPED_VERSION_CHARS + 1);
+        fs::write(
+            &path,
+            format!(
+                r#"{{"autoLockMinutes": 7, "skippedUpdateVersion": "{long_version}", "lastPlayedGame": {{"universeId": 0, "placeId": 0, "name": "", "userId": 0}}}}"#
+            )
+            .as_bytes(),
+        )
+        .unwrap();
+        let store = SettingsStore::load(&path).unwrap();
+        let loaded = store.get();
+        assert_eq!(loaded.auto_lock_minutes, DEFAULT_AUTO_LOCK_MINUTES);
+        assert!(loaded.skipped_update_version.is_empty());
+        assert!(loaded.last_played_game.is_none());
     }
 
     #[test]
