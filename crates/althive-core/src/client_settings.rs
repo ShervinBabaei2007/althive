@@ -62,10 +62,22 @@ mod flags {
             ("DFFlagTextureQualityOverrideEnabled", Value::Bool(true)),
             ("DFIntTextureQualityOverride", Value::from(0i32)),
             ("DFIntDebugFRMQualityLevelOverride", Value::from(1i32)),
-            ("DFIntCSGLevelOfDetailSwitchingDistance", Value::from(100i32)),
-            ("DFIntCSGLevelOfDetailSwitchingDistanceL12", Value::from(75i32)),
-            ("DFIntCSGLevelOfDetailSwitchingDistanceL23", Value::from(100i32)),
-            ("DFIntCSGLevelOfDetailSwitchingDistanceL34", Value::from(150i32)),
+            (
+                "DFIntCSGLevelOfDetailSwitchingDistance",
+                Value::from(100i32),
+            ),
+            (
+                "DFIntCSGLevelOfDetailSwitchingDistanceL12",
+                Value::from(75i32),
+            ),
+            (
+                "DFIntCSGLevelOfDetailSwitchingDistanceL23",
+                Value::from(100i32),
+            ),
+            (
+                "DFIntCSGLevelOfDetailSwitchingDistanceL34",
+                Value::from(150i32),
+            ),
             ("FIntDebugForceMSAASamples", Value::from(1i32)),
             ("FIntFRMMinGrassDistance", Value::from(0i32)),
             ("FIntFRMMaxGrassDistance", Value::from(0i32)),
