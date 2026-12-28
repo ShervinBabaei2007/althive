@@ -69,7 +69,7 @@ dependencies = [
 
 [[package]]
 name = "althive"
-version = "0.12.1"
+version = "0.12.2"
 dependencies = [
  "althive-core",
  "chrono",
@@ -82,7 +82,7 @@ dependencies = [
 
 [[package]]
 name = "althive-core"
-version = "0.12.1"
+version = "0.12.2"
 dependencies = [
  "aes-gcm",
  "argon2",

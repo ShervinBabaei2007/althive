@@ -1,6 +1,6 @@
 {
   "name": "althive",
-  "version": "0.12.1",
+  "version": "0.12.2",
   "private": true,
   "description": "AltHive desktop interface for managing Roblox accounts",
   "license": "GPL-3.0-or-later",
