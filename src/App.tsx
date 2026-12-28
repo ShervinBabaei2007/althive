@@ -324,7 +324,7 @@ function AppContent({ onLanguageChange }: AppContentProps) {
 
   // Lock on minimize or screen lock where the webview reports hidden.
   // True OS sleep detection needs a platform hook; visibility changes are
-  // the portable best effort (see product-notes/spike-results.md).
+  // the portable best effort and the idle timer remains the fallback.
   useEffect(() => {
     if (phase !== "ready") {
       return;
