@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>One hive for every Roblox alt.</strong><br>
-  A local-first, open-source Roblox account manager for Linux, built with Rust, Tauri 2, React, and TypeScript.
+  A local-first, open-source Roblox account manager for Windows and Linux, built with Rust, Tauri 2, React, and TypeScript.
 </p>
 
 <p align="center">
@@ -19,11 +19,11 @@
   <a href="https://github.com/ShervinBabaei2007/althive/releases/latest"><img src="https://img.shields.io/badge/Download_Latest_release-2EA043?style=for-the-badge&logo=github&logoColor=white" alt="Download latest release"></a>
 </p>
 
-AltHive lets you keep your Roblox accounts in one encrypted vault, check which sessions are still valid, browse games and public servers, and launch supported clients through Sober, Vinegar, or a launcher you choose. It is useful for storage accounts, group accounts, and any setup where you switch between several accounts often.
+AltHive lets you keep your Roblox accounts in one encrypted vault, check which sessions are still valid, browse games and public servers, and launch supported clients through the Windows Roblox app, Sober, Vinegar, or a launcher you choose. It is useful for storage accounts, group accounts, and any setup where you switch between several accounts often. On Windows it can also run several Roblox windows at once and has a low-end graphics mode that lowers memory use and GPU heat.
 
 You are welcome to edit the code and open pull requests if they improve the project.
 
-AltHive intentionally does **not** include botting or auto-rejoin, script execution, remote-control servers, client patching, hidden telemetry, or credential logging.
+AltHive intentionally does **not** include botting or auto-rejoin, script execution, remote-control servers, client patching outside Roblox's public Fast Flag allowlist, hidden telemetry, or credential logging.
 
 # WARNING
 
@@ -38,6 +38,7 @@ Download AltHive from [Releases](https://github.com/ShervinBabaei2007/althive/re
 1. Open the [latest release](https://github.com/ShervinBabaei2007/althive/releases/latest).
 2. Download `AltHive_<version>_x64-setup.exe`.
 3. Run the installer and start AltHive.
+4. Optional Windows features are in **Settings**: **Run several Roblox games at once** and **Low-end mode: reduce Roblox graphics**. Close all Roblox windows before you turn them on.
 
 If Windows SmartScreen warns, only run builds from the official releases page and check the release tag first.
 
@@ -84,7 +85,7 @@ npm run tauri dev
 | Games and Servers | Search Roblox games, browse public servers with pagination, and join a server | Games and servers |
 | Saved Places | Saves up to 20 manually entered place IDs with game name and icon for one-click joins | Accounts -> `Launch` -> Saved places |
 | Favorites and Recent | Pin favorite games and keep a capped recent-games list | Games and servers |
-| Client Launching | Launch through Sober, Vinegar, `xdg-open`, a custom executable, or the platform opener | Accounts -> `Launch` or Games -> `Play` |
+| Client Launching | Launch through the Windows Roblox app, Sober, Vinegar, `xdg-open`, a custom executable, or the platform opener | Accounts -> `Launch` or Games -> `Play` |
 | Multiple Instances (Windows) | Runs several Roblox windows at once by holding the Roblox instance lock while AltHive is open | Settings -> `Run several Roblox games at once` |
 | Low-end Mode (Windows) | Lowers Roblox graphics, memory use, and GPU heat with Fast Flags from Roblox's public allowlist | Settings -> `Low-end mode: reduce Roblox graphics` |
 | Private Servers | Join a private server from a share link or code | Accounts -> `Launch` -> Private server |
@@ -144,7 +145,7 @@ Set `ALTHIVE_DATA_DIR=/path/to/dir` to keep all application files in a custom fo
 
 ## **Q:** Can I use AltHive on Windows or macOS?
 
-**A:** A Windows `.exe` installer is available on the Releases page. Linux is the primary and tested platform. macOS and Windows launcher paths exist in the code, but process monitoring returns empty results on non-Linux systems and those targets have not been runtime-validated.
+**A:** Yes on both, with limits. The Releases page has a Windows `.exe` installer and Linux `.deb` and `.AppImage` packages. Windows includes multi-instance mode and low-end graphics mode. Running-client monitoring and window management work on Linux only; on Windows those lists stay empty. macOS is not built or tested.
 
 ## **Q:** Can you get banned for using this?
 
