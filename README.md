@@ -101,7 +101,7 @@ npm run tauri dev
 
 ## **Q:** Can I launch more than one Roblox client at a time?
 
-**A:** On Windows, yes. Turn on **Settings -> Run several Roblox games at once**. Close all Roblox windows first, then turn the option on and launch each account from AltHive. While AltHive is open it holds the Roblox instance lock, so Roblox does not block later clients; it also locks `RobloxCookies.dat` to avoid Roblox error 773. If AltHive closes, the lock is released and the next client becomes the only one allowed.
+**A:** On Windows, yes. Close all Roblox windows first. Then turn on **Settings -> Run several Roblox games at once** and launch each account from AltHive. While AltHive is open it reserves both Roblox instance lock names, so a new client does not close or log out the running one. It also locks `RobloxCookies.dat` to avoid Roblox error 773. If AltHive closes, the lock is released and a new client can take over. If Roblox is open when you turn the option on, AltHive shows an error until you close all Roblox windows.
 
 On Linux, Sober allows only one Roblox client at a time. This is a design limit in Sober, and the Sober team does not support multiple instances. Close the first client before launching the next account.
 
