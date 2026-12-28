@@ -93,6 +93,59 @@ pub fn build_launch_uri(
     ))
 }
 
+/// Builds the `roblox://` deep link that opens a game in the installed Roblox app.
+///
+/// Roblox documents this as the "direct to app" deep link format.
+pub fn build_app_game_url(place_id: i64) -> Result<String, CoreError> {
+    let place_id = validation::validate_place_id(place_id)?;
+    Ok(format!("roblox://placeId={place_id}"))
+}
+
+/// Builds the documented `roblox.com/games/start` web link for a game.
+///
+/// The page launches the installed Roblox app when present and otherwise
+/// stays a usable web page, which makes it the safe fallback format.
+pub fn build_web_game_url(place_id: i64) -> Result<String, CoreError> {
+    let place_id = validation::validate_place_id(place_id)?;
+    Ok(format!("https://www.roblox.com/games/start?placeId={place_id}"))
+}
+
+/// Accepts only the URL schemes AltHive hands to the system: `roblox://` and `https://`.
+pub fn validate_open_url(url: &str) -> Result<(), CoreError> {
+    if url.is_empty() || url.len() > 4_096 {
+        return Err(CoreError::InvalidInput("The link is not valid".into()));
+    }
+    let allowed = url.starts_with("roblox://") || url.starts_with("https://");
+    if !allowed {
+        return Err(CoreError::InvalidInput(
+            "Only roblox:// and https:// links can be opened".into(),
+        ));
+    }
+    if !url
+        .bytes()
+        .all(|byte| byte.is_ascii_graphic() || byte == b' ')
+    {
+        return Err(CoreError::InvalidInput("The link is not valid".into()));
+    }
+    Ok(())
+}
+
+/// Accepts external https links such as release download pages.
+pub fn validate_external_url(url: &str) -> Result<(), CoreError> {
+    if url.is_empty() || url.len() > 4_096 || !url.starts_with("https://") {
+        return Err(CoreError::InvalidInput(
+            "Only https:// links can be opened here".into(),
+        ));
+    }
+    if !url
+        .bytes()
+        .all(|byte| byte.is_ascii_graphic() || byte == b' ')
+    {
+        return Err(CoreError::InvalidInput("The link is not valid".into()));
+    }
+    Ok(())
+}
+
 /// Supported ways to hand a URI to an installed Roblox client.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -179,17 +232,27 @@ pub fn build_launch_command(runner: &DetectedRunner, uri: &str) -> Command {
 
 /// Starts the launcher for a launch URI and returns the spawned process ID.
 pub fn launch_uri(runner: &DetectedRunner, uri: &str) -> Result<u32, CoreError> {
-    if !uri.starts_with("roblox-player:1+")
-        || uri.len() > 16_384
-        || !uri
-            .bytes()
-            .all(|byte| byte.is_ascii_graphic() || byte == b' ')
-    {
+    if !uri.starts_with("roblox-player:1+") || uri.len() > 16_384 {
         return Err(CoreError::InvalidInput(
             "The launch URI is not valid".into(),
         ));
     }
-    let mut child = build_launch_command(runner, uri)
+    if !uri.bytes().all(|byte| byte.is_ascii_graphic() || byte == b' ') {
+        return Err(CoreError::InvalidInput("The launch URI is not valid".into()));
+    }
+    spawn_for_runner(runner, uri)
+}
+
+/// Hands an `roblox://` or `https://` link to the system and returns the spawned PID.
+///
+/// Used by the no-login "Open in Roblox" path and by update download links.
+pub fn open_url(runner: &DetectedRunner, url: &str) -> Result<u32, CoreError> {
+    validate_open_url(url)?;
+    spawn_for_runner(runner, url)
+}
+
+fn spawn_for_runner(runner: &DetectedRunner, target: &str) -> Result<u32, CoreError> {
+    let mut child = build_launch_command(runner, target)
         .spawn()
         .map_err(|_| CoreError::NoLauncher("Failed to start the Roblox launcher".into()))?;
     let pid = child.id();
@@ -302,6 +365,65 @@ mod tests {
             1
         )
         .is_err());
+    }
+
+    #[test]
+    fn builds_open_in_roblox_urls() {
+        assert_eq!(
+            build_app_game_url(1818).unwrap(),
+            "roblox://placeId=1818"
+        );
+        assert_eq!(
+            build_web_game_url(1818).unwrap(),
+            "https://www.roblox.com/games/start?placeId=1818"
+        );
+        assert!(build_app_game_url(0).is_err());
+        assert!(build_web_game_url(-5).is_err());
+    }
+
+    #[test]
+    fn open_url_validation_accepts_only_supported_schemes() {
+        validate_open_url("roblox://placeId=1818").unwrap();
+        validate_open_url("https://www.roblox.com/games/start?placeId=1818").unwrap();
+        assert!(validate_open_url("http://www.roblox.com").is_err());
+        assert!(validate_open_url("ftp://example.com/x").is_err());
+        assert!(validate_open_url("").is_err());
+        assert!(validate_open_url("roblox://placeId=1818\nInjected").is_err());
+        assert!(validate_open_url(&format!("https://x.y/{\"a\".repeat(5_000)}")).is_err());
+
+        validate_external_url("https://github.com/example/repo/releases").unwrap();
+        assert!(validate_external_url("roblox://placeId=1").is_err());
+        assert!(validate_external_url("https://x.y/\"\u{7}").is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn opens_urls_through_fake_runner() {
+        let dir = tempfile::tempdir().unwrap();
+        let output = dir.path().join("captured-url.txt");
+        let script = dir.path().join("fake-runner");
+        let content = format!(
+            "#!/bin/sh\nprintf '%s' \"$1\" > '{}'\n",
+            output.to_string_lossy()
+        );
+        std::fs::write(&script, content).unwrap();
+        make_executable(&script);
+
+        let runner = detect_runner(Some(&script.to_string_lossy()), None).unwrap();
+        let url = "roblox://placeId=1818";
+        let pid = open_url(&runner, url).unwrap();
+        assert!(pid > 0);
+
+        let mut captured = String::new();
+        for _ in 0..100 {
+            if let Ok(value) = std::fs::read_to_string(&output) {
+                captured = value;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert_eq!(captured, url);
+        assert!(open_url(&runner, "javascript:alert(1)").is_err());
     }
 
     #[cfg(unix)]
