@@ -45,6 +45,7 @@ export interface AppSettings {
   confirmBeforeLaunch: boolean;
   reducedMotion: boolean;
   clientRefreshSeconds: number;
+  multiInstance: boolean;
 }
 
 export interface CapabilityReport {

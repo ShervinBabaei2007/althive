@@ -56,6 +56,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   confirmBeforeLaunch: true,
   reducedMotion: false,
   clientRefreshSeconds: 2,
+  multiInstance: false,
 };
 
 const EMPTY_LIBRARY: GameLibraryData = { favorites: [], recent: [], savedPlaces: [] };
@@ -426,7 +427,12 @@ function AppContent({ onLanguageChange }: AppContentProps) {
         );
       case "settings":
         return (
-          <SettingsView settings={settings} onSaved={handleSettingsSaved} onNotify={notify} />
+          <SettingsView
+            settings={settings}
+            platform={safeCapabilities.platform}
+            onSaved={handleSettingsSaved}
+            onNotify={notify}
+          />
         );
       case "diagnostics":
         return (

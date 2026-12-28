@@ -111,6 +111,7 @@ const defaultSettings: AppSettings = {
   confirmBeforeLaunch: true,
   reducedMotion: false,
   clientRefreshSeconds: 2,
+  multiInstance: false,
 };
 
 const capabilities: CapabilityReport = {
@@ -732,6 +733,7 @@ describe("settings workspace", () => {
         confirmBeforeLaunch: true,
         reducedMotion: true,
         clientRefreshSeconds: 30,
+        multiInstance: false,
       }),
     );
     expect(await screen.findByText("Settings saved")).toBeInTheDocument();

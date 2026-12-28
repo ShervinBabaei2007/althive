@@ -9,11 +9,12 @@ type NotifyKind = "success" | "error" | "info";
 
 interface SettingsViewProps {
   settings: AppSettings;
+  platform: string;
   onSaved: (settings: AppSettings) => void;
   onNotify: (kind: NotifyKind, message: string) => void;
 }
 
-export function SettingsView({ settings, onSaved, onNotify }: SettingsViewProps) {
+export function SettingsView({ settings, platform, onSaved, onNotify }: SettingsViewProps) {
   const { t } = useT();
   const [theme, setTheme] = useState<ThemePreference>(settings.theme);
   const [language, setLanguage] = useState(settings.language);
@@ -21,6 +22,7 @@ export function SettingsView({ settings, onSaved, onNotify }: SettingsViewProps)
   const [confirmBeforeLaunch, setConfirmBeforeLaunch] = useState(settings.confirmBeforeLaunch);
   const [reducedMotion, setReducedMotion] = useState(settings.reducedMotion);
   const [refreshInput, setRefreshInput] = useState(String(settings.clientRefreshSeconds));
+  const [multiInstance, setMultiInstance] = useState(settings.multiInstance);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -42,6 +44,7 @@ export function SettingsView({ settings, onSaved, onNotify }: SettingsViewProps)
         confirmBeforeLaunch,
         reducedMotion,
         clientRefreshSeconds: seconds,
+        multiInstance,
       });
       setTheme(saved.theme);
       setLanguage(saved.language);
@@ -49,6 +52,7 @@ export function SettingsView({ settings, onSaved, onNotify }: SettingsViewProps)
       setConfirmBeforeLaunch(saved.confirmBeforeLaunch);
       setReducedMotion(saved.reducedMotion);
       setRefreshInput(String(saved.clientRefreshSeconds));
+      setMultiInstance(saved.multiInstance);
       onSaved(saved);
       onNotify("success", t("settings.saved"));
     } catch (caught) {
@@ -132,6 +136,24 @@ export function SettingsView({ settings, onSaved, onNotify }: SettingsViewProps)
               <span className="block text-xs text-muted">{t("settings.confirmLaunchHint")}</span>
             </span>
           </label>
+
+          {platform === "windows" ? (
+            <label className="checkbox-row">
+              <input
+                type="checkbox"
+                checked={multiInstance}
+                onChange={(event) => setMultiInstance(event.target.checked)}
+              />
+              <span>
+                <span className="block text-sm font-medium">
+                  {t("settings.multiInstance")}
+                </span>
+                <span className="block text-xs text-muted">
+                  {t("settings.multiInstanceHint")}
+                </span>
+              </span>
+            </label>
+          ) : null}
 
           <details className="more-panel">
             <summary>{t("accounts.advanced")}</summary>

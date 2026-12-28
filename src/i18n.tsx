@@ -262,6 +262,9 @@ const en = {
   "settings.launcherHint": "Leave empty and AltHive will find Roblox for you.",
   "settings.confirmLaunch": "Ask me before opening Roblox",
   "settings.confirmLaunchHint": "AltHive will ask first before it opens a game.",
+  "settings.multiInstance": "Run several Roblox games at once",
+  "settings.multiInstanceHint":
+    "Lets you open more than one Roblox window at the same time. Close all Roblox windows before turning this on.",
   "settings.monitoring": "Checking open games",
   "settings.refreshHint":
     "How often should AltHive check? Pick a number of seconds from 1 to 60.",
@@ -578,6 +581,9 @@ const de: Record<TranslationKey, string> = {
   "settings.launcherHint": "Leer lassen, dann findet AltHive Roblox für dich.",
   "settings.confirmLaunch": "Vor dem Öffnen von Roblox fragen",
   "settings.confirmLaunchHint": "AltHive fragt zuerst, bevor es ein Spiel öffnet.",
+  "settings.multiInstance": "Mehrere Roblox-Spiele gleichzeitig öffnen",
+  "settings.multiInstanceHint":
+    "Du kannst mehr als ein Roblox-Fenster gleichzeitig öffnen. Schließe zuerst alle Roblox-Fenster, bevor du dies einschaltest.",
   "settings.monitoring": "Offene Spiele prüfen",
   "settings.refreshHint":
     "Wie oft soll AltHive prüfen? Wähle eine Zahl von 1 bis 60 Sekunden.",
