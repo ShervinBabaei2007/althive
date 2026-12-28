@@ -135,7 +135,7 @@ fn main() {
     );
 
     report(
-        "process scan (/proc)",
+        "process scan",
         measure(50, || {
             black_box(process::scan_clients());
         }),
@@ -157,14 +157,27 @@ fn main() {
         }),
     );
 
-    let sample_windows = (0..100)
-        .map(|index| format!("0x{index:08x}  0 1234 host Roblox {index}"))
-        .collect::<Vec<_>>()
-        .join("\n");
-    report(
-        "parse 100 wmctrl rows x100",
-        measure(100, || {
-            black_box(window::parse_wmctrl_output(&sample_windows));
-        }),
-    );
+    #[cfg(not(target_os = "windows"))]
+    {
+        let sample_windows = (0..100)
+            .map(|index| format!("0x{index:08x}  0 1234 host Roblox {index}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        report(
+            "parse 100 wmctrl rows x100",
+            measure(100, || {
+                black_box(window::parse_wmctrl_output(&sample_windows));
+            }),
+        );
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        report(
+            "windows list_windows",
+            measure(100, || {
+                black_box(window::list_windows().unwrap_or_default());
+            }),
+        );
+    }
 }
