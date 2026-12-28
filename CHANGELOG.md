@@ -2,6 +2,37 @@
 
 All notable changes to AltHive are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.13.0] - 2026-12-28
+
+### Added
+
+- **Open in Roblox, no account needed.** Home, Games, and the play sheet can open a game in the installed Roblox app (`roblox://placeId=` deep link) or the Roblox website (`roblox.com/games/start`, and the Roblox home for "Just want to play?"). AltHive never sees an account key on this path.
+- **Guided add-account helper.** Adding an account now starts with a clear choice: "Open in Roblox" (no key needed) or "Add for later with an account key". The key flow shows four short steps, an "Ask a grown-up for help" panel, a "Why does AltHive need this?" panel, and a one-click "Clear clipboard" button afterwards. The secret is renamed "Account key" and is never shown again after saving.
+- **One shared Play sheet.** Playing a game now uses one three-step flow (choose a game, choose who plays, confirm) from Home, My accounts, and Play games, replacing the separate picker and launch dialogs. Private-server options live under "More options".
+- **Play again.** AltHive remembers the last game and account (identifiers only, never secrets) and replays it in one click from Home. Expired accounts show "Fix login to play again" instead.
+- **Start here card.** Home shows three onboarding steps that tick themselves as you add an account, pick a game, and press Play.
+- **Clearer account cards.** One status per card ("Ready to play", "Login expired", "Not checked yet") with one primary action each, a labeled "More" menu (edit, update account key, check login, remove), plain-text group and last-played lines, and an "Update account key" dialog that re-verifies the new key with Roblox before saving.
+- **Safety and privacy page.** Reachable from the sidebar and from the lock screen ("Is this safe?"). It explains what stays on this computer, what is sent to Roblox, and what to do if the passphrase is forgotten, and it offers auto-lock (off, 5, 15, or 30 minutes), lock when minimized or hidden, and a passphrase change that re-encrypts the vault with a new salt and keeps a recovery copy.
+- **Stronger passphrase policy.** New vaults and backups require at least 12 characters or four words, with a local common-password blocklist, a local strength meter, a show/hide toggle, and a short lockout after repeated wrong guesses. The backend stays the source of truth.
+- **Stronger encryption defaults.** New vaults use Argon2id with 64 MiB and 3 passes. Reading an envelope applies a work cap, and a "Make my vault stronger" prompt appears once for vaults created with older settings.
+- **Optional update check.** With one Settings switch (on by default), AltHive asks GitHub for the newest version at start and shows a banner with "Get the update" and "Skip this version". Nothing else is sent anywhere.
+- **Simple mode.** On by default for new installs, it hides technical details: group and notes fields in the add-account form, private-server options in the play sheet, and the raw diagnostics report. Turn it off in Settings at any time.
+
+### Changed
+
+- Honest privacy wording everywhere: the workspace says "Locked with your passphrase" instead of "Your accounts are safe", and the lock screen explains that anyone who knows the passphrase can open the vault.
+- "Check all" is now "Check all accounts" and reports a summary such as "12 ready, 2 need a new login".
+- Group and notes moved under "More options" in the add-account form; nicknames stay visible.
+- Account cards show "Last played 24 days ago"-style text instead of a stale badge.
+
+### Fixed
+
+- Windows builds from source no longer fail with the GNU linker's "export ordinal too large" error when linking the Tauri library (tauri-apps/tauri#10843).
+
+### Documentation
+
+- Development status now records the dated verification results for launch links, lock signals, KDF calibration, and the Roblox OAuth doc re-check.
+
 ## [0.12.2] - 2026-12-28
 
 ### Added
