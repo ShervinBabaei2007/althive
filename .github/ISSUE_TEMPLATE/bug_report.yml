@@ -1,0 +1,61 @@
+name: Bug report
+description: Report a problem with AltHive.
+title: "[Bug]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Do not paste your `.ROBLOSECURITY` cookie, `vault.json`, backups, or other secrets.**
+        Remove them from screenshots and logs before you post.
+  - type: input
+    id: version
+    attributes:
+      label: AltHive version
+      placeholder: "0.12.2"
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - Windows 10 or 11
+        - Linux (.deb)
+        - Linux (AppImage)
+        - Linux (from source)
+        - macOS
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: List the exact steps that show the problem.
+      placeholder: |
+        1. Open Settings
+        2. Turn on ...
+        3. Launch ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What should happen?
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened
+      description: What happened instead? Add the exact error message if you saw one.
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics information
+      description: Optional. Copy the report from the Diagnostics view in AltHive. It does not include cookies or file paths.
+    validations:
+      required: false
