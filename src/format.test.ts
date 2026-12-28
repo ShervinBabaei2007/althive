@@ -5,6 +5,7 @@ import {
   formatCpu,
   formatDateTime,
   formatMemory,
+  formatRelative,
   initialsOf,
   shortId,
 } from "./format";
@@ -57,5 +58,18 @@ describe("format helpers", () => {
   it("truncates long identifiers", () => {
     expect(shortId("abcdefghijkl", 6)).toBe("abcdef…");
     expect(shortId("abc", 6)).toBe("abc");
+  });
+
+  it("renders relative past times and rejects invalid values", () => {
+    expect(formatRelative(null, "en")).toBeNull();
+    expect(formatRelative("not-a-date", "en")).toBeNull();
+    const now = Date.now();
+    const yesterday = new Date(now - 86_400_000).toISOString();
+    const today = new Date(now - 60 * 60_000).toISOString();
+    expect(formatRelative(yesterday, "en")).toBe("yesterday");
+    expect(formatRelative(today, "en")).toBe("today");
+    const longAgo = new Date(now - 24 * 86_400_000).toISOString();
+    expect(formatRelative(longAgo, "en")).toBe("24 days ago");
+    expect(formatRelative(longAgo, "de")).toBe("vor 24 Tagen");
   });
 });

@@ -73,10 +73,6 @@ export function formatRelative(value: string | null | undefined, language: strin
     if (diffDays >= 1) {
       return relative.format(-diffDays, "day");
     }
-    const diffHours = Math.floor(diffMs / 3_600_000);
-    if (diffHours >= 1) {
-      return relative.format(-diffHours, "hour");
-    }
     return relative.format(0, "day");
   } catch {
     return formatDateTime(value, language);
