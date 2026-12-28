@@ -304,6 +304,7 @@ mod tests {
         .is_err());
     }
 
+    #[cfg(unix)]
     #[test]
     fn runner_detection_prefers_sober_then_falls_back() {
         let dir = tempfile::tempdir().unwrap();
@@ -340,6 +341,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn custom_runner_must_be_executable() {
         let dir = tempfile::tempdir().unwrap();
@@ -392,7 +394,4 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
-
-    #[cfg(not(unix))]
-    fn make_executable(_path: &Path) {}
 }
