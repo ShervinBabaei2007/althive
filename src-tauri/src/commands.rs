@@ -430,6 +430,10 @@ pub async fn launch_game(
         LaunchTarget::Place { place_id, .. } | LaunchTarget::Private { place_id, .. } => *place_id,
     };
     let settings = shared.settings_snapshot()?;
+    if settings.multi_instance {
+        let instance_state = Arc::clone(&shared);
+        run_blocking(move || instance_state.ensure_multi_instance()).await?;
+    }
 
     let setup_state = Arc::clone(&shared);
     let (token, tracker) =
@@ -569,7 +573,7 @@ pub async fn update_settings(
     settings: AppSettings,
 ) -> Result<AppSettings, CoreError> {
     let shared = shared_state(&state);
-    run_blocking(move || shared.lock_settings()?.update(settings)).await
+    run_blocking(move || shared.save_settings(settings)).await
 }
 
 #[tauri::command(async)]

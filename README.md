@@ -23,7 +23,7 @@ AltHive lets you keep your Roblox accounts in one encrypted vault, check which s
 
 You are welcome to edit the code and open pull requests if they improve the project.
 
-AltHive intentionally does **not** include multi-instance bypasses, botting or auto-rejoin, script execution, remote-control servers, client patching, hidden telemetry, or credential logging.
+AltHive intentionally does **not** include botting or auto-rejoin, script execution, remote-control servers, client patching, hidden telemetry, or credential logging.
 
 # WARNING
 
@@ -85,6 +85,7 @@ npm run tauri dev
 | Saved Places | Saves up to 20 manually entered place IDs with game name and icon for one-click joins | Accounts -> `Launch` -> Saved places |
 | Favorites and Recent | Pin favorite games and keep a capped recent-games list | Games and servers |
 | Client Launching | Launch through Sober, Vinegar, `xdg-open`, a custom executable, or the platform opener | Accounts -> `Launch` or Games -> `Play` |
+| Multiple Instances (Windows) | Runs several Roblox windows at once by holding the Roblox instance lock while AltHive is open | Settings -> `Run several Roblox games at once` |
 | Private Servers | Join a private server from a share link or code | Accounts -> `Launch` -> Private server |
 | Running Clients | Linux `/proc` scan for Roblox-compatible processes with CPU and memory usage | Running clients |
 | Window Management | List and focus client windows when `wmctrl` is installed | Running clients |
@@ -98,9 +99,13 @@ npm run tauri dev
 
 **A:** It is the cookie Roblox gives your browser when you log in. It acts as your session key. To add an account, log in to `roblox.com`, open your browser developer tools, go to the cookies for `https://www.roblox.com`, copy the value of `.ROBLOSECURITY`, and paste it into AltHive. You can paste it with or without the `.ROBLOSECURITY=` prefix.
 
-## **Q:** Why can I only launch one Roblox client at a time?
+## **Q:** Can I launch more than one Roblox client at a time?
 
-**A:** Sober allows only one Roblox client at a time. This is a design limit in Sober, and the Sober team does not support multiple instances. AltHive does not bypass this limit. Close the first client before launching the next account.
+**A:** On Windows, yes. Turn on **Settings -> Run several Roblox games at once**. Close all Roblox windows first, then turn the option on and launch each account from AltHive. While AltHive is open it holds the Roblox instance lock, so Roblox does not block later clients; it also locks `RobloxCookies.dat` to avoid Roblox error 773. If AltHive closes, the lock is released and the next client becomes the only one allowed.
+
+On Linux, Sober allows only one Roblox client at a time. This is a design limit in Sober, and the Sober team does not support multiple instances. Close the first client before launching the next account.
+
+Roblox considers multiple instances against its rules, and some games ban alt accounts. Use this option at your own risk.
 
 ## **Q:** Sober says "An instance of Sober is already running" but no Roblox window is open.
 

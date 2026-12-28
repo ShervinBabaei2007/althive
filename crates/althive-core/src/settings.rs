@@ -29,6 +29,7 @@ pub struct AppSettings {
     pub confirm_before_launch: bool,
     pub reduced_motion: bool,
     pub client_refresh_seconds: u32,
+    pub multi_instance: bool,
 }
 
 impl Default for AppSettings {
@@ -40,6 +41,7 @@ impl Default for AppSettings {
             confirm_before_launch: true,
             reduced_motion: false,
             client_refresh_seconds: 2,
+            multi_instance: false,
         }
     }
 }
@@ -150,6 +152,7 @@ mod tests {
             confirm_before_launch: false,
             reduced_motion: true,
             client_refresh_seconds: 5,
+            multi_instance: true,
         };
         store.update(updated.clone()).unwrap();
         let reloaded = SettingsStore::load(&path).unwrap();

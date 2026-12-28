@@ -2,6 +2,7 @@ pub mod atomic_io;
 pub mod backup;
 pub mod diagnostics;
 pub mod error;
+pub mod instance;
 pub mod launch;
 pub mod library;
 pub mod model;

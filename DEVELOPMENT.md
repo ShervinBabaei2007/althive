@@ -20,6 +20,7 @@ The frontend has been redesigned for simplicity: a warm cream/terracotta palette
 8. **M8 — Saved places and releases:** Place IDs entered in the launch dialog are saved (up to 20) with game name and icon as data URLs; GitHub Actions workflow builds Windows `.exe` and Linux packages on version tags.
 9. **M9 — Simple, friendly UI:** Warm soothing theme, navigation grouped into Home/My accounts/Play games/Open games/Save a copy/Settings/Help and info, home screen with large action buttons, account cards, plain-language dialogs, and plain en/de copy across every view with advanced fields under "More options" / "More details".
 10. **M10 — Continuous integration:** GitHub Actions `CI` workflow runs frontend typecheck, lint, tests, and build plus Rust format, core clippy/tests, and the Tauri shell check on pushes to `main` and pull requests.
+11. **M11 — Multiple instances on Windows:** `althive-core::instance` holds the `ROBLOX_singletonMutex` and locks `RobloxCookies.dat` while AltHive is open. Enabled by `Settings -> Run several Roblox games at once`; the Tauri shell takes or releases the lock when settings change and before a launch. Non-Windows platforms return an unsupported error.
 
 ## Architectural decisions
 
