@@ -75,11 +75,7 @@ mod platform {
             .join("Roblox")
             .join("LocalStorage")
             .join("RobloxCookies.dat");
-        OpenOptions::new()
-            .read(true)
-            .share_mode(0)
-            .open(path)
-            .ok()
+        OpenOptions::new().read(true).share_mode(0).open(path).ok()
     }
 }
 
