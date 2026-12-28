@@ -10,6 +10,9 @@ use crate::validation;
 const PLACE_LAUNCHER_URL: &str = "https://assetgame.roblox.com/game/PlaceLauncher.ashx";
 const PLAYER_URI_PREFIX: &str = "roblox-player:1+";
 
+/// The official Roblox web entry point, used when no specific game is chosen.
+pub const ROBLOX_HOME_URL: &str = "https://www.roblox.com";
+
 /// Describes which game session AltHive should launch.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -107,7 +110,9 @@ pub fn build_app_game_url(place_id: i64) -> Result<String, CoreError> {
 /// stays a usable web page, which makes it the safe fallback format.
 pub fn build_web_game_url(place_id: i64) -> Result<String, CoreError> {
     let place_id = validation::validate_place_id(place_id)?;
-    Ok(format!("https://www.roblox.com/games/start?placeId={place_id}"))
+    Ok(format!(
+        "https://www.roblox.com/games/start?placeId={place_id}"
+    ))
 }
 
 /// Accepts only the URL schemes AltHive hands to the system: `roblox://` and `https://`.
@@ -237,8 +242,13 @@ pub fn launch_uri(runner: &DetectedRunner, uri: &str) -> Result<u32, CoreError> 
             "The launch URI is not valid".into(),
         ));
     }
-    if !uri.bytes().all(|byte| byte.is_ascii_graphic() || byte == b' ') {
-        return Err(CoreError::InvalidInput("The launch URI is not valid".into()));
+    if !uri
+        .bytes()
+        .all(|byte| byte.is_ascii_graphic() || byte == b' ')
+    {
+        return Err(CoreError::InvalidInput(
+            "The launch URI is not valid".into(),
+        ));
     }
     spawn_for_runner(runner, uri)
 }
@@ -369,10 +379,7 @@ mod tests {
 
     #[test]
     fn builds_open_in_roblox_urls() {
-        assert_eq!(
-            build_app_game_url(1818).unwrap(),
-            "roblox://placeId=1818"
-        );
+        assert_eq!(build_app_game_url(1818).unwrap(), "roblox://placeId=1818");
         assert_eq!(
             build_web_game_url(1818).unwrap(),
             "https://www.roblox.com/games/start?placeId=1818"
@@ -389,7 +396,8 @@ mod tests {
         assert!(validate_open_url("ftp://example.com/x").is_err());
         assert!(validate_open_url("").is_err());
         assert!(validate_open_url("roblox://placeId=1818\nInjected").is_err());
-        assert!(validate_open_url(&format!("https://x.y/{\"a\".repeat(5_000)}")).is_err());
+        let long_suffix = "a".repeat(5_000);
+        assert!(validate_open_url(&format!("https://x.y/{long_suffix}")).is_err());
 
         validate_external_url("https://github.com/example/repo/releases").unwrap();
         assert!(validate_external_url("roblox://placeId=1").is_err());

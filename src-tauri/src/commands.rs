@@ -8,7 +8,7 @@ use althive_core::client_settings;
 use althive_core::diagnostics::{collect_report, export_report_text, CapabilityReport};
 use althive_core::launch::{
     build_app_game_url, build_launch_uri, detect_runner, launch_uri, open_url,
-    validate_external_url, LaunchTarget,
+    validate_external_url, LaunchTarget, ROBLOX_HOME_URL,
 };
 use althive_core::library::{GameLibraryData, LibraryGame, SavedPlace};
 use althive_core::process::{self, RunningClient};
@@ -176,9 +176,7 @@ pub async fn change_vault_passphrase(
     run_blocking(move || {
         let current = Zeroizing::new(current);
         let new_password = new_password.map(Zeroizing::new);
-        let replacement = new_password
-            .as_ref()
-            .map(|value| value.as_str());
+        let replacement = new_password.as_ref().map(|value| value.as_str());
         let mut guard = shared.lock_vault()?;
         guard
             .as_mut()
@@ -573,14 +571,18 @@ pub async fn launch_game(
 /// Opens a game in the installed Roblox app without any AltHive account.
 ///
 /// Uses the documented `roblox://placeId=` deep link through the detected
-/// system runner; no vault access is required, so this works while locked.
+/// system runner; `None` opens the Roblox web home instead. No vault access
+/// is required, so this works while locked.
 #[tauri::command]
 pub async fn open_in_roblox(
     state: State<'_, SharedState>,
-    place_id: i64,
+    place_id: Option<i64>,
 ) -> Result<OpenResult, CoreError> {
     let shared = shared_state(&state);
-    let url = build_app_game_url(place_id)?;
+    let url = match place_id {
+        Some(id) => build_app_game_url(id)?,
+        None => ROBLOX_HOME_URL.to_string(),
+    };
     let settings = shared.settings_snapshot()?;
     let runner = detect_runner(Some(&settings.launcher_command), None)?;
     let pid = open_url(&runner, &url)?;
