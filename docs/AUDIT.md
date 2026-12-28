@@ -95,7 +95,7 @@ Each codebase was inspected for architecture, feature set, data formats, securit
 | Built-in browser automation / quick login | v4/legacy/Evanovar | **Removed:** unnecessary Selenium/WebView automation and credential exposure. |
 | Local HTTP API / WebSocket remote control | v4/legacy/Evanovar | **Removed:** expands attack surface and remote-control risk. |
 | Script manager / JavaScript scripting | v4 | **Removed:** arbitrary script execution and command bridging is high risk. |
-| Client settings patching / FPS unlock | v4/legacy | **Removed:** modifies game client files and bypasses intended limits. |
+| Client settings patching / FPS unlock | v4/legacy | **Replaced:** FPS unlocking and non-allowlisted patches removed; opt-in low-end mode (Windows, v0.12.2) sets only Fast Flags from Roblox's public allowlist in Roblox's own settings file. |
 | Isolation / hardware ID rotation / version manager | v4 (Windows) | **Removed:** platform-specific safeguard bypass features and out of scope for Linux-first release. |
 | Updater / autostart / tray | v4 | **Deferred:** no silent updater or background services; updates remain manual. |
 | Legacy encrypted RAM vault import | v4 | **Deferred:** documented limitation; plaintext legacy import and AltHive encrypted backups are supported. |

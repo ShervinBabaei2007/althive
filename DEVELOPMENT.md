@@ -22,6 +22,8 @@ The frontend has been redesigned for simplicity: a warm cream/terracotta palette
 10. **M10 — Continuous integration:** GitHub Actions `CI` workflow runs frontend typecheck, lint, tests, and build plus Rust format, core clippy/tests, and the Tauri shell check on pushes to `main` and pull requests.
 11. **M11 — Multiple instances on Windows:** `althive-core::instance` reserves `ROBLOX_singletonMutex` and `ROBLOX_singletonEvent` as mutexes and locks `RobloxCookies.dat` while AltHive is open. Current Roblox clients use the event to close the running client; a mutex with that name blocks the event, so clients run side by side (v0.12.1 fix). Enabled by `Settings -> Run several Roblox games at once`; the Tauri shell takes or releases the lock when settings change and before a launch. Non-Windows platforms return an unsupported error.
 
+12. **M12 — Low-end graphics mode (Windows):** `althive-core::client_settings` writes Fast Flags from Roblox's public allowlist into Roblox's `ClientAppSettings.json` files (the shared `%LOCALAPPDATA%\Roblox\ClientSettings` file and each installed client version folder). Existing user flags are merged and kept; turning the option off removes only the flags AltHive added. Enabled by `Settings -> Low-end mode: reduce Roblox graphics`; the Tauri shell applies the flags on save, at startup, and best-effort before each launch. Non-Windows platforms return an unsupported error.
+
 ## Architectural decisions
 
 - **Core-first:** All business logic and tests live in `crates/althive-core` with no Tauri dependency; `src-tauri` only adapts commands and state; React owns presentation and view-local state.
@@ -120,6 +122,7 @@ Optimizations applied during M7: vault save/encrypted export now serialize borro
 7. **No persistent log store:** user-facing errors use inline notices and toasts only; there is no log file or ring buffer.
 8. **Rust advisory scanning:** not run because `cargo-audit` is unavailable; add to CI when practical.
 9. **Bundle configuration:** Tauri `bundle.targets` is `"all"`; only Linux is prioritized, and installer/package generation has not been validated.
+10. **Low-end mode untested against a real Roblox client:** the flag list matches Roblox's public allowlist and the JSON merge/remove logic has unit tests, but the real effect on memory use and GPU temperature was not measured in this environment. The in-game FPS cap cannot be set by AltHive because Roblox ignores non-allowlisted FPS flags.
 
 ## Recommended next steps
 

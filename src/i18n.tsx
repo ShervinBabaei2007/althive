@@ -265,6 +265,9 @@ const en = {
   "settings.multiInstance": "Run several Roblox games at once",
   "settings.multiInstanceHint":
     "Lets you open more than one Roblox window at the same time. Close all Roblox windows before turning this on.",
+  "settings.lowEndMode": "Low-end mode: reduce Roblox graphics",
+  "settings.lowEndModeHint":
+    "Lowers Roblox graphics to save memory and keep the GPU cool. Close all Roblox windows before turning this on. This changes Roblox for all games until you turn it off.",
   "settings.monitoring": "Checking open games",
   "settings.refreshHint":
     "How often should AltHive check? Pick a number of seconds from 1 to 60.",
@@ -584,6 +587,9 @@ const de: Record<TranslationKey, string> = {
   "settings.multiInstance": "Mehrere Roblox-Spiele gleichzeitig öffnen",
   "settings.multiInstanceHint":
     "Du kannst mehr als ein Roblox-Fenster gleichzeitig öffnen. Schließe zuerst alle Roblox-Fenster, bevor du dies einschaltest.",
+  "settings.lowEndMode": "Schwacher-PC-Modus: Roblox-Grafik reduzieren",
+  "settings.lowEndModeHint":
+    "Senkt die Roblox-Grafik, um Arbeitsspeicher zu sparen und die Grafikkarte kühl zu halten. Schließe zuerst alle Roblox-Fenster. Das gilt für alle Spiele, bis du es ausschaltest.",
   "settings.monitoring": "Offene Spiele prüfen",
   "settings.refreshHint":
     "Wie oft soll AltHive prüfen? Wähle eine Zahl von 1 bis 60 Sekunden.",

@@ -1,5 +1,6 @@
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use althive_core::client_settings;
 use althive_core::instance::MultiInstanceGuard;
 use althive_core::library::GameLibrary;
 use althive_core::paths::AppPaths;
@@ -31,6 +32,10 @@ impl AppState {
         } else {
             None
         };
+        // Re-applies the low-end flags after a Roblox update; errors show when the user saves settings.
+        if settings.get().low_end_mode {
+            let _ = client_settings::set_low_end_mode(true);
+        }
         Ok(Arc::new(Self {
             paths,
             settings: Mutex::new(settings),
@@ -55,12 +60,22 @@ impl AppState {
         Ok(())
     }
 
-    /// Saves settings and keeps the multi-instance lock in sync with the new value.
+    /// Saves settings and keeps the multi-instance lock and Roblox low-end flags in sync.
     pub fn save_settings(&self, settings: AppSettings) -> Result<AppSettings, CoreError> {
-        let was_enabled = self.lock_settings()?.get().multi_instance;
+        let (multi_was_enabled, low_end_was_enabled) = {
+            let current = self.lock_settings()?;
+            let current = current.get();
+            (current.multi_instance, current.low_end_mode)
+        };
+        let enable_low_end = settings.low_end_mode;
+
         if settings.multi_instance {
             self.ensure_multi_instance()?;
         }
+        if enable_low_end != low_end_was_enabled {
+            client_settings::set_low_end_mode(enable_low_end)?;
+        }
+
         let result = self.lock_settings()?.update(settings);
         match result {
             Ok(updated) => {
@@ -70,8 +85,11 @@ impl AppState {
                 Ok(updated)
             }
             Err(error) => {
-                if !was_enabled {
+                if !multi_was_enabled {
                     let _ = self.release_multi_instance();
+                }
+                if enable_low_end != low_end_was_enabled {
+                    let _ = client_settings::set_low_end_mode(low_end_was_enabled);
                 }
                 Err(error)
             }

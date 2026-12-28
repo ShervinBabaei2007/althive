@@ -57,6 +57,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   reducedMotion: false,
   clientRefreshSeconds: 2,
   multiInstance: false,
+  lowEndMode: false,
 };
 
 const EMPTY_LIBRARY: GameLibraryData = { favorites: [], recent: [], savedPlaces: [] };

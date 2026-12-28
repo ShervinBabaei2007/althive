@@ -23,6 +23,7 @@ export function SettingsView({ settings, platform, onSaved, onNotify }: Settings
   const [reducedMotion, setReducedMotion] = useState(settings.reducedMotion);
   const [refreshInput, setRefreshInput] = useState(String(settings.clientRefreshSeconds));
   const [multiInstance, setMultiInstance] = useState(settings.multiInstance);
+  const [lowEndMode, setLowEndMode] = useState(settings.lowEndMode);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -45,6 +46,7 @@ export function SettingsView({ settings, platform, onSaved, onNotify }: Settings
         reducedMotion,
         clientRefreshSeconds: seconds,
         multiInstance,
+        lowEndMode,
       });
       setTheme(saved.theme);
       setLanguage(saved.language);
@@ -53,6 +55,7 @@ export function SettingsView({ settings, platform, onSaved, onNotify }: Settings
       setReducedMotion(saved.reducedMotion);
       setRefreshInput(String(saved.clientRefreshSeconds));
       setMultiInstance(saved.multiInstance);
+      setLowEndMode(saved.lowEndMode);
       onSaved(saved);
       onNotify("success", t("settings.saved"));
     } catch (caught) {
@@ -150,6 +153,24 @@ export function SettingsView({ settings, platform, onSaved, onNotify }: Settings
                 </span>
                 <span className="block text-xs text-muted">
                   {t("settings.multiInstanceHint")}
+                </span>
+              </span>
+            </label>
+          ) : null}
+
+          {platform === "windows" ? (
+            <label className="checkbox-row">
+              <input
+                type="checkbox"
+                checked={lowEndMode}
+                onChange={(event) => setLowEndMode(event.target.checked)}
+              />
+              <span>
+                <span className="block text-sm font-medium">
+                  {t("settings.lowEndMode")}
+                </span>
+                <span className="block text-xs text-muted">
+                  {t("settings.lowEndModeHint")}
                 </span>
               </span>
             </label>

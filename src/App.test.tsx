@@ -111,6 +111,7 @@ const defaultSettings: AppSettings = {
   confirmBeforeLaunch: true,
   reducedMotion: false,
   clientRefreshSeconds: 2,
+  lowEndMode: false,
   multiInstance: false,
 };
 
@@ -733,6 +734,7 @@ describe("settings workspace", () => {
         confirmBeforeLaunch: true,
         reducedMotion: true,
         clientRefreshSeconds: 30,
+        lowEndMode: false,
         multiInstance: false,
       }),
     );
@@ -741,6 +743,24 @@ describe("settings workspace", () => {
     expect(document.documentElement.dataset.theme).toBe("dark");
     expect(document.documentElement.dataset.reducedMotion).toBe("true");
     expect(document.documentElement.lang).toBe("de");
+  });
+});
+
+describe("settings low-end mode", () => {
+  it("offers and saves low-end graphics mode on Windows", async () => {
+    api.bootstrap.mockResolvedValue(
+      readyState({ capabilities: { ...capabilities, platform: "windows" } }),
+    );
+    const user = userEvent.setup();
+    await renderReady();
+    await user.click(screen.getByRole("button", { name: "Settings" }));
+    await user.click(screen.getByRole("checkbox", { name: /Low-end mode/ }));
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() =>
+      expect(api.updateSettings).toHaveBeenCalledWith(
+        expect.objectContaining({ lowEndMode: true }),
+      ),
+    );
   });
 });
 

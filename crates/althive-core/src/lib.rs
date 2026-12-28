@@ -1,5 +1,6 @@
 pub mod atomic_io;
 pub mod backup;
+pub mod client_settings;
 pub mod diagnostics;
 pub mod error;
 pub mod instance;

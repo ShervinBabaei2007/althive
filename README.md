@@ -86,6 +86,7 @@ npm run tauri dev
 | Favorites and Recent | Pin favorite games and keep a capped recent-games list | Games and servers |
 | Client Launching | Launch through Sober, Vinegar, `xdg-open`, a custom executable, or the platform opener | Accounts -> `Launch` or Games -> `Play` |
 | Multiple Instances (Windows) | Runs several Roblox windows at once by holding the Roblox instance lock while AltHive is open | Settings -> `Run several Roblox games at once` |
+| Low-end Mode (Windows) | Lowers Roblox graphics, memory use, and GPU heat with Fast Flags from Roblox's public allowlist | Settings -> `Low-end mode: reduce Roblox graphics` |
 | Private Servers | Join a private server from a share link or code | Accounts -> `Launch` -> Private server |
 | Running Clients | Linux `/proc` scan for Roblox-compatible processes with CPU and memory usage | Running clients |
 | Window Management | List and focus client windows when `wmctrl` is installed | Running clients |
@@ -106,6 +107,10 @@ npm run tauri dev
 On Linux, Sober allows only one Roblox client at a time. This is a design limit in Sober, and the Sober team does not support multiple instances. Close the first client before launching the next account.
 
 Roblox considers multiple instances against its rules, and some games ban alt accounts. Use this option at your own risk.
+
+## **Q:** Can AltHive make Roblox use less memory and run cooler on a low-end PC?
+
+**A:** On Windows, yes. Close all Roblox windows first, then turn on **Settings -> Low-end mode: reduce Roblox graphics**. AltHive writes Roblox's own `ClientAppSettings.json` with Fast Flags from Roblox's public allowlist only: lowest texture and graphics quality, simpler models at a short distance, no grass, no anti-aliasing, a plain sky, no voxel lighting updates, and Direct3D 11. The flags take effect the next time Roblox starts. They apply to Roblox for all games until you turn the option off, and AltHive removes only the flags it added. Your other flags in that file are kept. AltHive does not change the frame rate cap because Roblox ignores FPS flags that are not on its allowlist; keep **Maximum Frame Rate** at 60 and leave **Graphics Quality** at 1 in the Roblox menu.
 
 ## **Q:** Sober says "An instance of Sober is already running" but no Roblox window is open.
 

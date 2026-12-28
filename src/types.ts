@@ -46,6 +46,7 @@ export interface AppSettings {
   reducedMotion: boolean;
   clientRefreshSeconds: number;
   multiInstance: boolean;
+  lowEndMode: boolean;
 }
 
 export interface CapabilityReport {

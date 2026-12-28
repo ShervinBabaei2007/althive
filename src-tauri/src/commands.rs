@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use althive_core::atomic_io;
 use althive_core::backup;
+use althive_core::client_settings;
 use althive_core::diagnostics::{collect_report, export_report_text, CapabilityReport};
 use althive_core::launch::{build_launch_uri, detect_runner, launch_uri, LaunchTarget};
 use althive_core::library::{GameLibraryData, LibraryGame, SavedPlace};
@@ -433,6 +434,11 @@ pub async fn launch_game(
     if settings.multi_instance {
         let instance_state = Arc::clone(&shared);
         run_blocking(move || instance_state.ensure_multi_instance()).await?;
+    }
+
+    if settings.low_end_mode {
+        // Re-applies the flags in case Roblox updated since they were turned on.
+        let _ = run_blocking(|| client_settings::set_low_end_mode(true)).await;
     }
 
     let setup_state = Arc::clone(&shared);

@@ -30,6 +30,7 @@ pub struct AppSettings {
     pub reduced_motion: bool,
     pub client_refresh_seconds: u32,
     pub multi_instance: bool,
+    pub low_end_mode: bool,
 }
 
 impl Default for AppSettings {
@@ -42,6 +43,7 @@ impl Default for AppSettings {
             reduced_motion: false,
             client_refresh_seconds: 2,
             multi_instance: false,
+            low_end_mode: false,
         }
     }
 }
@@ -153,6 +155,7 @@ mod tests {
             reduced_motion: true,
             client_refresh_seconds: 5,
             multi_instance: true,
+            low_end_mode: true,
         };
         store.update(updated.clone()).unwrap();
         let reloaded = SettingsStore::load(&path).unwrap();
