@@ -6,11 +6,15 @@ use althive_core::atomic_io;
 use althive_core::backup;
 use althive_core::client_settings;
 use althive_core::diagnostics::{collect_report, export_report_text, CapabilityReport};
-use althive_core::launch::{build_launch_uri, detect_runner, launch_uri, LaunchTarget};
+use althive_core::launch::{
+    build_app_game_url, build_launch_uri, detect_runner, launch_uri, open_url,
+    validate_external_url, LaunchTarget,
+};
 use althive_core::library::{GameLibraryData, LibraryGame, SavedPlace};
 use althive_core::process::{self, RunningClient};
 use althive_core::roblox::{GameSummary, PrivateServerTarget, ServersPage};
-use althive_core::settings::AppSettings;
+use althive_core::settings::{AppSettings, LastPlayedGame};
+use althive_core::update;
 use althive_core::validation;
 use althive_core::vault::{
     AccountValidationUpdate, ImportMode, ImportSummary, Vault, MAX_VAULT_BYTES,
@@ -61,6 +65,13 @@ pub struct ImportResult {
 pub struct LaunchResult {
     pid: u32,
     account: AccountSummary,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenResult {
+    pid: u32,
+    url: String,
 }
 
 #[derive(Deserialize)]
@@ -153,6 +164,30 @@ pub fn lock_vault(state: State<'_, SharedState>) -> Result<(), CoreError> {
     Ok(())
 }
 
+/// Re-encrypts the vault with a new passphrase; `None` keeps the current one
+/// while still rotating the salt and upgrading the KDF settings.
+#[tauri::command]
+pub async fn change_vault_passphrase(
+    state: State<'_, SharedState>,
+    current: String,
+    new_password: Option<String>,
+) -> Result<(), CoreError> {
+    let shared = shared_state(&state);
+    run_blocking(move || {
+        let current = Zeroizing::new(current);
+        let new_password = new_password.map(Zeroizing::new);
+        let replacement = new_password
+            .as_ref()
+            .map(|value| value.as_str());
+        let mut guard = shared.lock_vault()?;
+        guard
+            .as_mut()
+            .ok_or(CoreError::VaultLocked)?
+            .change_passphrase(current.as_str(), replacement)
+    })
+    .await
+}
+
 #[tauri::command(async)]
 pub fn list_accounts(state: State<'_, SharedState>) -> Result<Vec<AccountSummary>, CoreError> {
     let shared = state.inner();
@@ -212,6 +247,60 @@ pub async fn update_account(
             .as_mut()
             .ok_or(CoreError::VaultLocked)?
             .update_account(user_id, patch)
+    })
+    .await
+}
+
+/// Replaces an account's session key after proving the key belongs to the same account.
+#[tauri::command]
+pub async fn update_account_key(
+    state: State<'_, SharedState>,
+    user_id: i64,
+    token: String,
+) -> Result<AccountSummary, CoreError> {
+    let shared = shared_state(&state);
+    let user_id = validation::validate_user_id(user_id)?;
+    let token = Zeroizing::new(token);
+    let user = shared.client.validate_cookie(token.as_str()).await?;
+    if user.user_id != user_id {
+        return Err(CoreError::InvalidInput(
+            "This account key belongs to a different account. Check that you copied the right key."
+                .into(),
+        ));
+    }
+
+    let (alias, description, group) = {
+        let guard = shared.lock_vault()?;
+        let vault = guard.as_ref().ok_or(CoreError::VaultLocked)?;
+        let stored = vault
+            .find(user_id)
+            .ok_or_else(|| CoreError::NotFound("Account not found".into()))?;
+        (
+            stored.alias.clone(),
+            stored.description.clone(),
+            stored.group.clone(),
+        )
+    };
+
+    let mut account = Account::new(
+        user.user_id,
+        user.username,
+        user.display_name,
+        token.as_str().to_string(),
+    )?;
+    account.alias = alias;
+    account.description = description;
+    account.group = group;
+    let account = account.normalize()?;
+
+    run_blocking(move || {
+        let mut guard = shared.lock_vault()?;
+        let vault = guard.as_mut().ok_or(CoreError::VaultLocked)?;
+        vault.upsert_validated(account)?;
+        vault
+            .find(user_id)
+            .map(|stored| stored.summary(Utc::now()))
+            .ok_or_else(|| CoreError::NotFound("Account not found".into()))
     })
     .await
 }
@@ -481,6 +570,50 @@ pub async fn launch_game(
     Ok(LaunchResult { pid, account })
 }
 
+/// Opens a game in the installed Roblox app without any AltHive account.
+///
+/// Uses the documented `roblox://placeId=` deep link through the detected
+/// system runner; no vault access is required, so this works while locked.
+#[tauri::command]
+pub async fn open_in_roblox(
+    state: State<'_, SharedState>,
+    place_id: i64,
+) -> Result<OpenResult, CoreError> {
+    let shared = shared_state(&state);
+    let url = build_app_game_url(place_id)?;
+    let settings = shared.settings_snapshot()?;
+    let runner = detect_runner(Some(&settings.launcher_command), None)?;
+    let pid = open_url(&runner, &url)?;
+
+    // Onboarding: remember that the no-login path has been used once.
+    let mark_state = Arc::clone(&shared);
+    run_blocking(move || {
+        let mut store = mark_state.lock_settings()?;
+        let mut next = store.get().clone();
+        if !next.no_login_played {
+            next.no_login_played = true;
+            store.update(next)?;
+        }
+        Ok(())
+    })
+    .await?;
+
+    Ok(OpenResult { pid, url })
+}
+
+/// Opens an external https link (for example a release download page).
+#[tauri::command]
+pub async fn open_external_link(
+    state: State<'_, SharedState>,
+    url: String,
+) -> Result<u32, CoreError> {
+    let shared = shared_state(&state);
+    validate_external_url(&url)?;
+    let settings = shared.settings_snapshot()?;
+    let runner = detect_runner(Some(&settings.launcher_command), None)?;
+    open_url(&runner, &url)
+}
+
 #[tauri::command]
 pub async fn scan_clients() -> Result<Vec<RunningClient>, CoreError> {
     run_blocking(|| Ok(process::scan_clients())).await
@@ -608,6 +741,44 @@ pub async fn export_diagnostics(
         let report = collect_report(&shared.paths, &settings.launcher_command);
         let text = export_report_text(&report)?;
         atomic_io::write_private_file(Path::new(&path), text.as_bytes())
+    })
+    .await
+}
+
+/// Asks GitHub for the newest published release. Explicit and local; the
+/// frontend decides when to call this and how to present the result.
+#[tauri::command]
+pub async fn check_for_updates() -> Result<update::UpdateCheck, CoreError> {
+    update::check_for_updates().await
+}
+
+/// Records the game and account of the most recent launch for "Play again".
+#[tauri::command]
+pub async fn record_last_played(
+    state: State<'_, SharedState>,
+    user_id: i64,
+    game: Option<LibraryGame>,
+) -> Result<(), CoreError> {
+    let shared = shared_state(&state);
+    let user_id = validation::validate_user_id(user_id)?;
+    let last = match game {
+        Some(game) => {
+            let game = LibraryGame::new(game.universe_id, game.place_id, &game.name)?;
+            Some(LastPlayedGame::new(
+                game.universe_id,
+                game.place_id,
+                &game.name,
+                user_id,
+            )?)
+        }
+        None => None,
+    };
+    run_blocking(move || {
+        let mut store = shared.lock_settings()?;
+        let mut next = store.get().clone();
+        next.last_played_game = last;
+        store.update(next)?;
+        Ok(())
     })
     .await
 }
