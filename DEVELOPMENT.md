@@ -41,6 +41,7 @@ English and German.
 15. **M15 — Guided helper, account key naming, simple mode (v0.13.0):** Two-choice add-account helper ("Open in Roblox" vs "Add for later with an account key") with four text steps, "Ask a grown-up" and "Why does AltHive need this?" panels, and one-click clipboard clearing after adding. The secret is named "Account key"; `.ROBLOSECURITY` stays discoverable under the details panel. Simple mode (on by default) hides group/notes in the add form, private-server options in the play sheet, and the raw diagnostics report. "Start here" onboarding card ticks itself from local non-secret state.
 16. **M16 — Unified status and single play flow (v0.13.0):** One status line and one primary action per account card ("Ready to play", "Login expired", "Not checked yet"), a labeled "More" menu (edit, update account key, check login, remove), an "Update account key" dialog that re-verifies against Roblox, "Check all accounts" with a summary, one shared three-step play sheet (game, who, check) reused from Home/Accounts/Games, and one-click "Play again" backed by the last game and account identifiers.
 17. **M17 — Safety page, auto-lock, policy, stronger KDF (v0.13.0):** Safety and privacy page reachable from the sidebar and the lock screen; idle auto-lock (off/5/15/30 minutes, default 15) plus optional lock on minimize/hide; short lockout after repeated wrong guesses; passphrase policy of 12 characters or four words with a local blocklist and strength meter (frontend mirrors the backend, which stays the source of truth); new-vault Argon2id defaults of 64 MiB / t=3 with a read-time work cap, a one-time "Make my vault stronger" upgrade prompt, and a passphrase change that re-encrypts with a new salt and keeps a recovery copy; backup policy, warnings, and legacy-import guidance.
+18. **M18 — Windows client monitoring and friendly icons (v0.13.0):** The Open games page works on Windows: `althive-core::process` enumerates processes with the Toolhelp snapshot API and reads CPU (process times over wall time, the same semantics as the `/proc` path) and working-set memory (process status API); `althive-core::window` lists visible Roblox-related top-level windows with the window API and focuses them with the foreground-activation API (a simulated Alt press releases the foreground lock; an input-queue attach is the fallback). Verified end-to-end on the Windows dev machine against the installed Roblox client. Navigation icons were replaced with recognizable shapes (home, people, game controller, monitor, copy, gear, wrench), strokes were thickened, and each nav section received its own accent color for quick identification by children.
 
 ## Architectural decisions
 
@@ -62,7 +63,7 @@ MinGW-W64 16.2.0), git 2.56.1.
 | --- | --- | --- |
 | Rust format | `cargo fmt --all -- --check` | Pass |
 | Rust lint | `cargo clippy -p althive-core --all-targets -- -D warnings` | Pass |
-| Rust tests | `cargo test -p althive-core` | 84 passed, 0 failed |
+| Rust tests | `cargo test -p althive-core` | 88 passed, 0 failed |
 | Tauri shell compile | `cargo check -p althive` | Pass (first local shell compile; previously CI-only) |
 | TypeScript | `npm run typecheck` | Pass |
 | ESLint | `npm run lint` | Pass |
@@ -70,11 +71,23 @@ MinGW-W64 16.2.0), git 2.56.1.
 | Frontend production build | `npm run build` | Pass |
 | npm vulnerability audit | `npm audit --audit-level=high` | 0 vulnerabilities |
 
-Frontend build outputs for v0.13.0: JS 361.54 kB (102.58 kB gzip), CSS
-36.55 kB (7.92 kB gzip).
+Frontend build outputs for v0.13.0: JS 362.34 kB (102.92 kB gzip), CSS
+36.53 kB (7.92 kB gzip).
+
+Windows client monitoring (M18), measured with the release benchmark
+while a Roblox client was running and the machine was busy: the
+process scan medians 22.4 ms (min 12.1 ms) and the window list 21.4 ms
+(min 11.0 ms). Both run once per refresh cycle (default 2 s), so the
+steady-state cost is small; the historical Linux `/proc` figure is
+4.71 ms.
 
 Notes:
 
+- Windows client monitoring was verified end-to-end on 2026-12-28: a temporary
+  scan example listed the installed `RobloxPlayerBeta.exe` (pid, ~9-88 % CPU
+  while loading, working-set memory), listed its "Roblox" window, and
+  `focus_window` succeeded on a control window (direct `SetForegroundWindow`
+  is blocked by the foreground lock; a simulated Alt press releases it).
 - The 0.13 core commits had never been compiled before 2026-12-28 (no Rust
   toolchain on the dev machine); local verification found and fixed a
   `concat!` misuse in the update check, an invalid format-string expression
@@ -116,8 +129,8 @@ milliseconds, with the new KDF defaults (64 MiB / t=3 / p=1):
 | Launch URI build, 1,000 calls | 1.07 ms | 1.05 ms |
 | Parse 100 `wmctrl` rows, 100 iterations | 0.067 ms | 0.064 ms |
 
-The `/proc` process scan reads 0.00 ms on Windows (the platform scan
-returns empty there); the historical Linux figure is 4.71 ms.
+The historical Linux figure for the `/proc` process scan is 4.71 ms;
+on Windows the M18 Toolhelp scan replaces the old always-empty result.
 
 Historical context — previous KDF defaults (19 MiB / t=2) on Linux:
 create 26.74 ms, unlock 30.26 ms, backup export 29.83 ms, backup import
@@ -151,7 +164,7 @@ user-ID index; Tailwind source scanning is restricted to `index.html` and
 1. **Linux runtime still untested:** CI builds the Linux target but no Linux desktop session exists in this environment; Sober/Vinegar launch, `wmctrl` windows, and the webview behavior need a Linux machine.
 2. **No end-to-end desktop runtime test of the packaged app:** the dev-mode smoke test (if recorded above) covers compilation and startup only; native dialogs, CSP enforcement, and packaged footprint remain unmeasured.
 3. **Live Roblox APIs not exercised:** cookie validation, auth tickets, game search, servers, presence, and private links are verified against the local mock server with synthetic accounts. The Windows deep link was verified with the real Roblox app, but no real account key was used for an account-key launch.
-4. **Platform coverage:** Windows multi-instance and low-end mode are implemented with unit tests; their real client effects were not re-measured for v0.13. Process monitoring on Windows/macOS returns empty results by design.
+4. **Platform coverage:** Windows multi-instance, low-end mode, and (since M18) client/process/window monitoring are implemented with unit tests; the Windows monitoring path was verified end-to-end on the dev machine against the installed Roblox client. macOS process monitoring still returns empty results by design.
 5. **Sleep/screen-lock detection is best effort:** `visibilitychange` covers minimize and most lock transitions; exact OS sleep hooks are deferred.
 6. **Legacy encrypted imports unsupported:** RAM-encrypted legacy files are detected and rejected; plaintext legacy `AccountData.json` and AltHive encrypted backups are supported.
 7. **Presence not surfaced in UI:** `RobloxClient::get_presence` exists and is tested in core, but no view displays presence or online status.

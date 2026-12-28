@@ -17,6 +17,8 @@ All notable changes to AltHive are listed here. The format follows [Keep a Chang
 - **Stronger encryption defaults.** New vaults use Argon2id with 64 MiB and 3 passes. Reading an envelope applies a work cap, and a "Make my vault stronger" prompt appears once for vaults created with older settings.
 - **Optional update check.** With one Settings switch (on by default), AltHive asks GitHub for the newest version at start and shows a banner with "Get the update" and "Skip this version". Nothing else is sent anywhere.
 - **Simple mode.** On by default for new installs, it hides technical details: group and notes fields in the add-account form, private-server options in the play sheet, and the raw diagnostics report. Turn it off in Settings at any time.
+- **Open games works on Windows.** The Open games page now lists running Roblox clients on Windows with live CPU and memory use, shows each client's Roblox windows, and brings a window to the front with one click (previously Windows showed an empty page). Process data comes from the Windows process snapshot API and memory/CPU from the process status API; window focus uses the documented foreground-activation API.
+- **Friendlier, clearer icons.** Navigation icons are now easy-to-recognize shapes (home, people, game controller, monitor, copy, gear, wrench) with thicker strokes, and every section has its own accent color so children and new users can find pages quickly.
 
 ### Changed
 
