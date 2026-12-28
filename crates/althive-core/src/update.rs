@@ -113,7 +113,7 @@ pub fn build_update_check(latest: Option<LatestRelease>) -> UpdateCheck {
 /// the service cannot be reached; "no releases" is a successful empty result.
 pub async fn check_for_updates() -> Result<UpdateCheck, CoreError> {
     let http = reqwest::Client::builder()
-        .user_agent(concat!("AltHive/", CURRENT_VERSION))
+        .user_agent(format!("AltHive/{CURRENT_VERSION}"))
         .connect_timeout(Duration::from_secs(5))
         .timeout(Duration::from_secs(10))
         .build()
@@ -176,7 +176,7 @@ mod tests {
         assert!(!check.update_available);
     }
 
-    fn client_for(server: &MockServer) -> reqwest::Client {
+    fn client_for() -> reqwest::Client {
         reqwest::Client::builder()
             .timeout(StdDuration::from_secs(5))
             .build()
@@ -191,7 +191,7 @@ mod tests {
             )
         })
         .await;
-        let release = fetch_latest_release(&client_for(&server), &server.base_url())
+        let release = fetch_latest_release(&client_for(), &server.base_url())
             .await
             .unwrap()
             .expect("release");
@@ -202,7 +202,7 @@ mod tests {
     #[tokio::test]
     async fn missing_releases_are_an_empty_result() {
         let server = MockServer::start(|_| MockResponse::empty(404)).await;
-        let release = fetch_latest_release(&client_for(&server), &server.base_url())
+        let release = fetch_latest_release(&client_for(), &server.base_url())
             .await
             .unwrap();
         assert!(release.is_none());
@@ -211,7 +211,7 @@ mod tests {
     #[tokio::test]
     async fn service_failures_become_network_or_status_errors() {
         let server = MockServer::start(|_| MockResponse::empty(503)).await;
-        let error = fetch_latest_release(&client_for(&server), &server.base_url())
+        let error = fetch_latest_release(&client_for(), &server.base_url())
             .await
             .unwrap_err();
         assert!(matches!(error, CoreError::RobloxStatus { code: 503, .. }));

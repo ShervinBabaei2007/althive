@@ -360,14 +360,17 @@ mod tests {
     fn password_policy_accepts_word_phrases() {
         assert!(validate_password("aa bb cc dd").is_ok());
         assert!(validate_password("correct horse battery staple").is_ok());
-        assert!(validate_password("three word phrase").is_err());
+        // A phrase of at least MIN_PASSWORD_CHARS is acceptable on length
+        // even below the four-word recommendation.
+        assert!(validate_password("long enough phrase").is_ok());
+        assert!(validate_password("three words").is_err());
     }
 
     #[test]
     fn password_policy_rejects_common_passwords() {
         assert!(validate_password("password123").is_err());
         assert!(validate_password(" Passwort123 ").is_err());
-        assert!(validate_password("banana12345").is_ok());
+        assert!(validate_password("banana123456").is_ok());
     }
 
     #[test]

@@ -860,7 +860,9 @@ mod tests {
         vault.change_passphrase("strong-password-1", None).unwrap();
         assert!(!vault.needs_kdf_upgrade());
 
-        let wrong = vault.change_passphrase("not-the-password", None).unwrap_err();
+        let wrong = vault
+            .change_passphrase("not-the-password", None)
+            .unwrap_err();
         assert!(matches!(wrong, CoreError::VaultAuthFailed(_)));
 
         let reopened = Vault::open(&path, "strong-password-1").unwrap();

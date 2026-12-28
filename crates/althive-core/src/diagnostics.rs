@@ -148,7 +148,9 @@ mod tests {
         let report = CapabilityReport::collect(&paths, None);
         assert!(report.vault_initialized);
         assert!(report.vault_upgrade_available);
-        assert!(report.render_text().contains("Vault upgrade available: available"));
+        assert!(report
+            .render_text()
+            .contains("Vault upgrade available: available"));
 
         let current = vault::encrypt_accounts_with_password(
             &[],
