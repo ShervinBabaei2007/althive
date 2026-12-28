@@ -14,9 +14,11 @@ import type {
   LaunchResult,
   LaunchTarget,
   LibraryGame,
+  OpenResult,
   PrivateServerTarget,
   RunningClient,
   ServersPage,
+  UpdateCheck,
   ValidationBatchResult,
 } from "./types";
 
@@ -67,11 +69,15 @@ export const bridge = {
   createVault: (password: string) => call<AccountSummary[]>("create_vault", { password }),
   unlockVault: (password: string) => call<AccountSummary[]>("unlock_vault", { password }),
   lockVault: () => call<void>("lock_vault"),
+  changeVaultPassphrase: (current: string, newPassword: string | null) =>
+    call<void>("change_vault_passphrase", { current, newPassword }),
   listAccounts: () => call<AccountSummary[]>("list_accounts"),
 
   addAccount: (input: AccountInput) => call<AccountSummary>("add_account", { input }),
   updateAccount: (userId: number, patch: AccountPatch) =>
     call<AccountSummary>("update_account", { userId, patch }),
+  updateAccountKey: (userId: number, token: string) =>
+    call<AccountSummary>("update_account_key", { userId, token }),
   removeAccount: (userId: number) => call<void>("remove_account", { userId }),
   validateAccounts: (userIds?: number[]) =>
     call<ValidationBatchResult>("validate_accounts", { userIds: userIds ?? null }),
@@ -88,6 +94,8 @@ export const bridge = {
     call<PrivateServerTarget>("resolve_private_link", { userId, link }),
   launchGame: (userId: number, target: LaunchTarget) =>
     call<LaunchResult>("launch_game", { userId, target }),
+  openInRoblox: (placeId: number) => call<OpenResult>("open_in_roblox", { placeId }),
+  openExternalLink: (url: string) => call<number>("open_external_link", { url }),
 
   scanClients: () => call<RunningClient[]>("scan_clients"),
   listWindows: () => call<ClientWindow[]>("list_windows"),
@@ -96,6 +104,8 @@ export const bridge = {
   getLibrary: () => call<GameLibraryData>("get_library"),
   toggleFavorite: (game: LibraryGame) => call<boolean>("toggle_favorite", { game }),
   recordRecent: (game: LibraryGame) => call<void>("record_recent", { game }),
+  recordLastPlayed: (userId: number, game: LibraryGame | null) =>
+    call<void>("record_last_played", { userId, game }),
   clearRecent: () => call<void>("clear_recent"),
   savePlace: (placeId: number) => call<GameLibraryData>("save_place", { placeId }),
   removeSavedPlace: (placeId: number) =>
@@ -106,6 +116,7 @@ export const bridge = {
     call<AppSettings>("update_settings", { settings }),
 
   getCapabilities: () => call<CapabilityReport>("get_capabilities"),
+  checkForUpdates: () => call<UpdateCheck>("check_for_updates"),
   getDiagnosticsText: () => call<string>("get_diagnostics_text"),
   exportDiagnostics: (path: string) => call<void>("export_diagnostics", { path }),
 };

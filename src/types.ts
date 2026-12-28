@@ -5,6 +5,7 @@ export type ViewKey =
   | "clients"
   | "backup"
   | "settings"
+  | "safety"
   | "diagnostics";
 
 export type HealthStatus = "unchecked" | "healthy" | "expired";
@@ -38,6 +39,14 @@ export interface AccountPatch {
 
 export type ThemePreference = "system" | "dark" | "light";
 
+/** The last game launched with Play again; identifiers only, never secrets. */
+export interface LastPlayedGame {
+  universeId: number;
+  placeId: number;
+  name: string;
+  userId: number;
+}
+
 export interface AppSettings {
   theme: ThemePreference;
   language: string;
@@ -47,6 +56,13 @@ export interface AppSettings {
   clientRefreshSeconds: number;
   multiInstance: boolean;
   lowEndMode: boolean;
+  simpleMode: boolean;
+  autoLockMinutes: number;
+  lockOnMinimize: boolean;
+  checkUpdates: boolean;
+  skippedUpdateVersion: string;
+  noLoginPlayed: boolean;
+  lastPlayedGame: LastPlayedGame | null;
 }
 
 export interface CapabilityReport {
@@ -57,6 +73,7 @@ export interface CapabilityReport {
   windowManagement: boolean;
   launcherKind: string | null;
   vaultInitialized: boolean;
+  vaultUpgradeAvailable: boolean;
 }
 
 export interface BootstrapState {
@@ -64,6 +81,20 @@ export interface BootstrapState {
   unlocked: boolean;
   settings: AppSettings;
   capabilities: CapabilityReport;
+}
+
+/** Result of an explicit update check against the project's GitHub releases. */
+export interface UpdateCheck {
+  currentVersion: string;
+  latestVersion: string | null;
+  updateAvailable: boolean;
+  downloadUrl: string | null;
+}
+
+/** Result of handing a link to the system (Open in Roblox, external links). */
+export interface OpenResult {
+  pid: number;
+  url: string;
 }
 
 export interface GameSummary {
@@ -133,6 +164,8 @@ export interface LaunchRequest {
   target: LaunchTarget;
   game?: LibraryGame;
   label?: string;
+  /** True when the Play sheet's check step already asked for confirmation. */
+  skipConfirm?: boolean;
 }
 
 export interface ValidationFailure {

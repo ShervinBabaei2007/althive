@@ -57,6 +57,32 @@ export function formatDateTime(value: string | null | undefined, language: strin
   }
 }
 
+/** Renders a past timestamp as "24 days ago" / "vor 24 Tagen", or "today". */
+export function formatRelative(value: string | null | undefined, language: string): string | null {
+  if (!value) {
+    return null;
+  }
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return null;
+  }
+  const diffMs = Date.now() - date.getTime();
+  try {
+    const relative = new Intl.RelativeTimeFormat(language, { numeric: "auto" });
+    const diffDays = Math.floor(diffMs / 86_400_000);
+    if (diffDays >= 1) {
+      return relative.format(-diffDays, "day");
+    }
+    const diffHours = Math.floor(diffMs / 3_600_000);
+    if (diffHours >= 1) {
+      return relative.format(-diffHours, "hour");
+    }
+    return relative.format(0, "day");
+  } catch {
+    return formatDateTime(value, language);
+  }
+}
+
 export function formatTime(date: Date, language: string): string {
   try {
     return new Intl.DateTimeFormat(language, { timeStyle: "medium" }).format(date);
