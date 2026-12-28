@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="320" viewBox="0 0 1200 320" role="img" aria-label="AltHive — One hive for every Roblox alt.">
+  <defs>
+    <path id="hex" d="M40 0 L20 34.6 L-20 34.6 L-40 0 L-20 -34.6 L20 -34.6 Z"/>
+  </defs>
+  <rect width="1200" height="320" fill="#1c1613"/>
+  <g stroke="#f2a33c" stroke-opacity="0.18" stroke-width="2" fill="none">
+    <use href="#hex" x="900" y="15"/>
+    <use href="#hex" x="900" y="84"/>
+    <use href="#hex" x="900" y="153"/>
+    <use href="#hex" x="900" y="222"/>
+    <use href="#hex" x="900" y="291"/>
+    <use href="#hex" x="960" y="49.5"/>
+    <use href="#hex" x="960" y="118.5"/>
+    <use href="#hex" x="960" y="187.5"/>
+    <use href="#hex" x="960" y="256.5"/>
+    <use href="#hex" x="1020" y="15"/>
+    <use href="#hex" x="1020" y="153"/>
+    <use href="#hex" x="1020" y="222"/>
+    <use href="#hex" x="1020" y="291"/>
+    <use href="#hex" x="1080" y="49.5"/>
+    <use href="#hex" x="1080" y="118.5"/>
+    <use href="#hex" x="1080" y="187.5"/>
+    <use href="#hex" x="1080" y="256.5"/>
+    <use href="#hex" x="1140" y="15"/>
+    <use href="#hex" x="1140" y="84"/>
+    <use href="#hex" x="1140" y="153"/>
+    <use href="#hex" x="1140" y="222"/>
+    <use href="#hex" x="1140" y="291"/>
+  </g>
+  <use href="#hex" x="1020" y="84" fill="#f2a33c"/>
+  <use href="#hex" x="960" y="153" fill="#f2a33c" fill-opacity="0.35"/>
+  <use href="#hex" x="1080" y="256.5" fill="#f2a33c" fill-opacity="0.2"/>
+  <g transform="translate(84 92)">
+    <path d="M28 0 L14 24.2 L-14 24.2 L-28 0 L-14 -24.2 L14 -24.2 Z" fill="#f2a33c"/>
+    <path d="M12 0 L6 10.4 L-6 10.4 L-12 0 L-6 -10.4 L6 -10.4 Z" fill="#1c1613"/>
+  </g>
+  <text x="130" y="114" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="72" font-weight="700" fill="#fbf3ea">AltHive</text>
+  <text x="84" y="178" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="28" fill="#f4e6d6">One hive for every Roblox alt.</text>
+  <text x="84" y="224" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="15" letter-spacing="2" fill="#b8a594">ROBLOX ACCOUNT MANAGER &#183; WINDOWS &amp; LINUX &#183; OPEN SOURCE</text>
+  <rect x="84" y="250" width="220" height="3" fill="#f2a33c" fill-opacity="0.7"/>
+</svg>

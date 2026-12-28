@@ -1,15 +1,13 @@
 <p align="center">
-  <img src="src-tauri/icons/128x128.png" width="112" height="112" alt="AltHive icon">
+  <img src="docs/banner.svg" width="100%" alt="AltHive — One hive for every Roblox alt.">
 </p>
 
-<h1 align="center">AltHive</h1>
-
 <p align="center">
-  <strong>One hive for every Roblox alt.</strong><br>
   A local-first, open-source Roblox account manager for Windows and Linux, built with Rust, Tauri 2, React, and TypeScript.
 </p>
 
 <p align="center">
+  <a href="https://github.com/ShervinBabaei2007/althive/actions/workflows/ci.yml"><img src="https://github.com/ShervinBabaei2007/althive/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status"></a>
   <a href="https://github.com/ShervinBabaei2007/althive/releases/latest"><img src="https://img.shields.io/github/v/release/ShervinBabaei2007/althive?label=release" alt="Latest release"></a>
   <a href="https://github.com/ShervinBabaei2007/althive/releases"><img src="https://img.shields.io/github/downloads/ShervinBabaei2007/althive/total?label=downloads" alt="Total downloads"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/ShervinBabaei2007/althive" alt="GPL-3.0 license"></a>
@@ -31,7 +29,7 @@ Your `.ROBLOSECURITY` cookie is your Roblox session key. Anyone who has it can u
 
 # Download
 
-Download AltHive from [Releases](https://github.com/ShervinBabaei2007/althive/releases).
+Download AltHive from [Releases](https://github.com/ShervinBabaei2007/althive/releases). For a list of changes in each version, see [`CHANGELOG.md`](CHANGELOG.md).
 
 ### Windows
 
@@ -162,6 +160,7 @@ crates/althive-core/   Pure-Rust domain logic, persistence, Roblox client, launc
 src-tauri/             Thin Tauri 2 shell: window setup, state, IPC commands, capabilities
 src/                   React + TypeScript + Tailwind CSS workspace UI and tests
 docs/AUDIT.md          Reference source audit, feature decisions, license review, and roadmap
+docs/banner.svg        README banner artwork
 ```
 
 Business logic lives in `althive-core` so it can be tested without a desktop runtime. The Tauri shell only exposes typed commands and minimal dialog permissions. The frontend calls those commands through `src/bridge.ts` and normalizes backend errors into structured codes and messages.
@@ -191,6 +190,10 @@ npm run build
 ```
 
 See [`DEVELOPMENT.md`](DEVELOPMENT.md) for verified checks, benchmark results, and remaining limitations.
+
+# Contributing
+
+Contributions are welcome. Read [`CONTRIBUTING.md`](CONTRIBUTING.md) for setup steps, checks, and rules. Report bugs and request features on [Issues](https://github.com/ShervinBabaei2007/althive/issues), and ask questions in [Discussions](https://github.com/ShervinBabaei2007/althive/discussions).
 
 # Credits and license
 
