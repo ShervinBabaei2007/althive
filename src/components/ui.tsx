@@ -1,7 +1,40 @@
 import { useEffect, useId, useRef, type ReactNode } from "react";
 
+import { passwordStrength } from "../passwordPolicy";
 import { useT } from "../i18n";
 import { IconAlert, IconCheck, IconInfo, IconX } from "./icons";
+
+const STRENGTH_LABEL_KEYS = [
+  "lock.strengthWeak",
+  "lock.strengthFair",
+  "lock.strengthGood",
+  "lock.strengthStrong",
+  "lock.strengthBest",
+] as const;
+
+/** Local-only passphrase strength feedback; nothing leaves the computer. */
+export function StrengthMeter({ password }: { password: string }) {
+  const { t } = useT();
+  const score = passwordStrength(password);
+  if (!password) {
+    return null;
+  }
+  return (
+    <div className="strength-meter" aria-live="polite">
+      <div className="strength-bars" aria-hidden="true">
+        {[0, 1, 2, 3].map((index) => (
+          <span
+            key={index}
+            className={`strength-bar ${index < score ? `strength-bar-${score}` : ""}`}
+          />
+        ))}
+      </div>
+      <span className="strength-label">
+        {t(STRENGTH_LABEL_KEYS[score] ?? "lock.strengthWeak")}
+      </span>
+    </div>
+  );
+}
 
 export function Spinner({ label }: { label?: string }) {
   return (

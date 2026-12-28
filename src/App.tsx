@@ -1,10 +1,4 @@
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type ComponentType,
-} from "react";
+import { useCallback, useEffect, useRef, useState, type ComponentType } from "react";
 
 import { bridge } from "./bridge";
 import {
@@ -22,6 +16,8 @@ import {
   IconX,
   type IconProps,
 } from "./components/icons";
+import { UpdateKeyModal } from "./components/modals";
+import { PlaySheet } from "./components/PlaySheet";
 import { ConfirmModal, Notice, Spinner } from "./components/ui";
 import { displayNameOf } from "./format";
 import {
@@ -38,6 +34,8 @@ import type {
   CapabilityReport,
   GameLibraryData,
   LaunchRequest,
+  LibraryGame,
+  UpdateCheck,
   ViewKey,
 } from "./types";
 import { AccountsView } from "./views/AccountsView";
@@ -47,6 +45,7 @@ import { DashboardView } from "./views/DashboardView";
 import { DiagnosticsView } from "./views/DiagnosticsView";
 import { GamesView } from "./views/GamesView";
 import { LockScreen } from "./views/LockScreen";
+import { SafetyView } from "./views/SafetyView";
 import { SettingsView } from "./views/SettingsView";
 
 const DEFAULT_SETTINGS: AppSettings = {
@@ -58,6 +57,13 @@ const DEFAULT_SETTINGS: AppSettings = {
   clientRefreshSeconds: 2,
   multiInstance: false,
   lowEndMode: false,
+  simpleMode: true,
+  autoLockMinutes: 15,
+  lockOnMinimize: false,
+  checkUpdates: true,
+  skippedUpdateVersion: "",
+  noLoginPlayed: false,
+  lastPlayedGame: null,
 };
 
 const EMPTY_LIBRARY: GameLibraryData = { favorites: [], recent: [], savedPlaces: [] };
@@ -110,6 +116,12 @@ const MORE_NAV_ITEMS: NavItem[] = [
     Icon: IconSettings,
   },
   {
+    key: "safety",
+    labelKey: "nav.safety",
+    subtitleKey: "view.safety.subtitle",
+    Icon: IconShield,
+  },
+  {
     key: "diagnostics",
     labelKey: "nav.diagnostics",
     subtitleKey: "view.diagnostics.subtitle",
@@ -133,6 +145,11 @@ interface AppContentProps {
   onLanguageChange: (language: Language) => void;
 }
 
+interface PlaySheetState {
+  game: LibraryGame | null;
+  account: AccountSummary | null;
+}
+
 function AppContent({ onLanguageChange }: AppContentProps) {
   const { t } = useT();
   const [phase, setPhase] = useState<Phase>("loading");
@@ -141,6 +158,7 @@ function AppContent({ onLanguageChange }: AppContentProps) {
   const [vaultExists, setVaultExists] = useState(false);
   const [vaultBusy, setVaultBusy] = useState(false);
   const [vaultError, setVaultError] = useState<unknown>(null);
+  const [safetyOpen, setSafetyOpen] = useState(false);
 
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [capabilities, setCapabilities] = useState<CapabilityReport | null>(null);
@@ -154,6 +172,17 @@ function AppContent({ onLanguageChange }: AppContentProps) {
   const toastTimers = useRef<number[]>([]);
   const [launchConfirm, setLaunchConfirm] = useState<LaunchRequest | null>(null);
   const [launching, setLaunching] = useState(false);
+
+  const [playSheet, setPlaySheet] = useState<PlaySheetState | null>(null);
+  const [keyAccount, setKeyAccount] = useState<AccountSummary | null>(null);
+  const [updateInfo, setUpdateInfo] = useState<UpdateCheck | null>(null);
+  const [updateDismissed, setUpdateDismissed] = useState(false);
+
+  // Latest settings for event handlers that must not resubscribe on every change.
+  const settingsRef = useRef(settings);
+  useEffect(() => {
+    settingsRef.current = settings;
+  }, [settings]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = settings.theme;
@@ -259,12 +288,76 @@ function AppContent({ onLanguageChange }: AppContentProps) {
       setLibrary(EMPTY_LIBRARY);
       setLaunchConfirm(null);
       setVaultError(null);
+      setPlaySheet(null);
+      setKeyAccount(null);
+      setSafetyOpen(false);
       setActiveView("dashboard");
       setPhase("lock");
     } catch (caught) {
       notify("error", describeError(caught, t));
     }
   }, [notify, t]);
+
+  // Idle auto-lock; the passphrase plus Argon2id remain the real defense.
+  useEffect(() => {
+    if (phase !== "ready" || settings.autoLockMinutes <= 0) {
+      return;
+    }
+    let timer: number | undefined;
+    const schedule = () => {
+      if (timer !== undefined) {
+        window.clearTimeout(timer);
+      }
+      timer = window.setTimeout(() => void lockVault(), settings.autoLockMinutes * 60_000);
+    };
+    window.addEventListener("pointerdown", schedule);
+    window.addEventListener("keydown", schedule);
+    schedule();
+    return () => {
+      if (timer !== undefined) {
+        window.clearTimeout(timer);
+      }
+      window.removeEventListener("pointerdown", schedule);
+      window.removeEventListener("keydown", schedule);
+    };
+  }, [phase, settings.autoLockMinutes, lockVault]);
+
+  // Lock on minimize or screen lock where the webview reports hidden.
+  // True OS sleep detection needs a platform hook; visibility changes are
+  // the portable best effort (see product-notes/spike-results.md).
+  useEffect(() => {
+    if (phase !== "ready") {
+      return;
+    }
+    const onVisibility = () => {
+      if (document.hidden && settingsRef.current.lockOnMinimize) {
+        void lockVault();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [phase, lockVault]);
+
+  // One explicit update check per session when the user allows it.
+  useEffect(() => {
+    if (phase !== "ready" || !settings.checkUpdates) {
+      return;
+    }
+    let cancelled = false;
+    bridge
+      .checkForUpdates()
+      .then((result) => {
+        if (!cancelled && result.updateAvailable) {
+          setUpdateInfo(result);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [phase, settings.checkUpdates]);
 
   const handleSettingsSaved = useCallback(
     (next: AppSettings) => {
@@ -286,6 +379,27 @@ function AppContent({ onLanguageChange }: AppContentProps) {
     setActiveView(view);
   }, []);
 
+  const openPlaySheet = useCallback((game: LibraryGame | null, account: AccountSummary | null) => {
+    setPlaySheet({ game, account });
+  }, []);
+
+  const handleOpenInRoblox = useCallback(
+    async (placeId: number | null) => {
+      try {
+        await bridge.openInRoblox(placeId);
+        notify("success", t("play.opened"));
+        try {
+          setSettings(await bridge.getSettings());
+        } catch {
+          // The onboarding flag is cosmetic; a failed refresh must not hide success.
+        }
+      } catch (caught) {
+        notify("error", describeError(caught, t));
+      }
+    },
+    [notify, t],
+  );
+
   const executeLaunch = useCallback(
     async (request: LaunchRequest) => {
       if (launching) {
@@ -306,6 +420,12 @@ function AppContent({ onLanguageChange }: AppContentProps) {
           } catch {
             // Recent-game bookkeeping must not hide a successful launch.
           }
+          try {
+            await bridge.recordLastPlayed(request.userId, request.game);
+            setSettings(await bridge.getSettings());
+          } catch {
+            // Play-again bookkeeping is best effort.
+          }
         }
         notify("success", t("accounts.launched", { name: displayNameOf(result.account) }));
       } catch (caught) {
@@ -320,7 +440,7 @@ function AppContent({ onLanguageChange }: AppContentProps) {
 
   const requestLaunch = useCallback(
     (request: LaunchRequest) => {
-      if (settings.confirmBeforeLaunch) {
+      if (settings.confirmBeforeLaunch && !request.skipConfirm) {
         setLaunchConfirm(request);
       } else {
         void executeLaunch(request);
@@ -328,6 +448,75 @@ function AppContent({ onLanguageChange }: AppContentProps) {
     },
     [executeLaunch, settings.confirmBeforeLaunch],
   );
+
+  const handlePlayAgain = useCallback(() => {
+    const last = settings.lastPlayedGame;
+    if (!last) {
+      return;
+    }
+    const game: LibraryGame = {
+      universeId: last.universeId,
+      placeId: last.placeId,
+      name: last.name,
+    };
+    const account = accounts.find((entry) => entry.userId === last.userId);
+    if (!account) {
+      openPlaySheet(game, null);
+      return;
+    }
+    if (account.health === "expired") {
+      setKeyAccount(account);
+      return;
+    }
+    void executeLaunch({
+      userId: account.userId,
+      target: { kind: "place", placeId: last.placeId, jobId: null },
+      game,
+      skipConfirm: true,
+    });
+  }, [settings.lastPlayedGame, accounts, executeLaunch, openPlaySheet]);
+
+  const handleKeySaved = useCallback(
+    (saved: AccountSummary) => {
+      setAccounts((previous) =>
+        previous.map((account) => (account.userId === saved.userId ? saved : account)),
+      );
+      notify("success", t("accounts.keyUpdated"));
+    },
+    [notify, t],
+  );
+
+  const showUpdateBanner =
+    updateInfo !== null &&
+    updateInfo.updateAvailable &&
+    !updateDismissed &&
+    updateInfo.latestVersion !== settings.skippedUpdateVersion;
+
+  async function openUpdateDownload() {
+    if (!updateInfo?.downloadUrl) {
+      return;
+    }
+    try {
+      await bridge.openExternalLink(updateInfo.downloadUrl);
+    } catch (caught) {
+      notify("error", describeError(caught, t));
+    }
+  }
+
+  async function skipUpdateVersion() {
+    if (!updateInfo?.latestVersion) {
+      return;
+    }
+    try {
+      const saved = await bridge.updateSettings({
+        ...settings,
+        skippedUpdateVersion: updateInfo.latestVersion,
+      });
+      handleSettingsSaved(saved);
+    } catch (caught) {
+      notify("error", describeError(caught, t));
+    }
+  }
 
   if (phase === "loading") {
     return (
@@ -367,12 +556,25 @@ function AppContent({ onLanguageChange }: AppContentProps) {
   }
 
   if (phase === "lock") {
+    if (safetyOpen) {
+      return (
+        <SafetyView
+          standalone
+          settings={settings}
+          capabilities={capabilities}
+          onSettingsChange={handleSettingsSaved}
+          onNotify={notify}
+          onBack={() => setSafetyOpen(false)}
+        />
+      );
+    }
     return (
       <LockScreen
         vaultExists={vaultExists}
         busy={vaultBusy}
         error={vaultError ? describeError(vaultError, t) : null}
         onSubmit={(password) => void handleVaultSubmit(password)}
+        onSafety={() => setSafetyOpen(true)}
       />
     );
   }
@@ -391,21 +593,27 @@ function AppContent({ onLanguageChange }: AppContentProps) {
             accounts={accounts}
             library={library}
             capabilities={safeCapabilities}
+            settings={settings}
             onNavigate={navigateTo}
-            onLaunch={requestLaunch}
+            onOpenPlaySheet={() => openPlaySheet(null, null)}
+            onPlayGame={(game) => openPlaySheet(game, null)}
+            onPlayAgain={handlePlayAgain}
+            onOpenInRoblox={(placeId) => void handleOpenInRoblox(placeId)}
             onAddAccount={openAddAccount}
+            onOpenKeyDialog={setKeyAccount}
           />
         );
       case "accounts":
         return (
           <AccountsView
             accounts={accounts}
-            library={library}
+            simpleMode={settings.simpleMode}
             openAddSignal={addAccountSignal}
             onAccountsChange={setAccounts}
-            onLibraryChange={setLibrary}
             onNotify={notify}
-            onLaunch={requestLaunch}
+            onPlayAccount={(account) => openPlaySheet(null, account)}
+            onOpenKeyDialog={setKeyAccount}
+            onOpenInRoblox={(placeId) => void handleOpenInRoblox(placeId)}
           />
         );
       case "games":
@@ -415,6 +623,8 @@ function AppContent({ onLanguageChange }: AppContentProps) {
             library={library}
             onLibraryChange={setLibrary}
             onNotify={notify}
+            onPlayGame={(game) => openPlaySheet(game, null)}
+            onOpenInRoblox={(placeId) => void handleOpenInRoblox(placeId)}
             onLaunch={requestLaunch}
           />
         );
@@ -423,15 +633,23 @@ function AppContent({ onLanguageChange }: AppContentProps) {
           <ClientsView capabilities={safeCapabilities} settings={settings} onNotify={notify} />
         );
       case "backup":
-        return (
-          <BackupView accounts={accounts} onAccountsChange={setAccounts} onNotify={notify} />
-        );
+        return <BackupView accounts={accounts} onAccountsChange={setAccounts} onNotify={notify} />;
       case "settings":
         return (
           <SettingsView
             settings={settings}
             platform={safeCapabilities.platform}
+            appVersion={safeCapabilities.appVersion}
             onSaved={handleSettingsSaved}
+            onNotify={notify}
+          />
+        );
+      case "safety":
+        return (
+          <SafetyView
+            settings={settings}
+            capabilities={safeCapabilities}
+            onSettingsChange={handleSettingsSaved}
             onNotify={notify}
           />
         );
@@ -439,6 +657,7 @@ function AppContent({ onLanguageChange }: AppContentProps) {
         return (
           <DiagnosticsView
             capabilities={safeCapabilities}
+            simpleMode={settings.simpleMode}
             onCapabilitiesChange={setCapabilities}
             onNotify={notify}
           />
@@ -533,10 +752,72 @@ function AppContent({ onLanguageChange }: AppContentProps) {
             </button>
           </header>
           <main id="main-content" tabIndex={-1} className="content">
+            {showUpdateBanner && updateInfo ? (
+              <div className="update-banner" role="status">
+                <IconInfo size={16} />
+                <span className="min-w-0 flex-1 text-sm">
+                  {t("updates.available", {
+                    latest: updateInfo.latestVersion ?? "",
+                    current: updateInfo.currentVersion,
+                  })}
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-primary"
+                  onClick={() => void openUpdateDownload()}
+                >
+                  {t("updates.getUpdate")}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => void skipUpdateVersion()}
+                >
+                  {t("updates.skipVersion")}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-icon btn-sm"
+                  onClick={() => setUpdateDismissed(true)}
+                  aria-label={t("app.close")}
+                >
+                  <IconX size={14} />
+                </button>
+              </div>
+            ) : null}
             {renderView()}
           </main>
         </div>
       </div>
+
+      {playSheet ? (
+        <PlaySheet
+          accounts={accounts}
+          library={library}
+          simpleMode={settings.simpleMode}
+          initialGame={playSheet.game}
+          initialAccount={playSheet.account}
+          onClose={() => setPlaySheet(null)}
+          onLibraryChange={setLibrary}
+          onLaunch={requestLaunch}
+          onOpenInRoblox={(placeId) => {
+            void handleOpenInRoblox(placeId);
+            setPlaySheet(null);
+          }}
+          onAddAccount={() => {
+            setPlaySheet(null);
+            openAddAccount();
+          }}
+        />
+      ) : null}
+
+      {keyAccount ? (
+        <UpdateKeyModal
+          account={keyAccount}
+          onClose={() => setKeyAccount(null)}
+          onSaved={handleKeySaved}
+        />
+      ) : null}
 
       {launchConfirm ? (
         <ConfirmModal

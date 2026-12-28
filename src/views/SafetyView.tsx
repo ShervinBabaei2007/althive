@@ -1,0 +1,319 @@
+import { useState, type FormEvent, type ReactNode } from "react";
+
+import { bridge } from "../bridge";
+import { IconArrowLeft, IconLock, IconShield } from "../components/icons";
+import { Modal, Notice, Spinner } from "../components/ui";
+import { describeError, useT } from "../i18n";
+import { checkPassword } from "../passwordPolicy";
+import type { AppSettings, CapabilityReport } from "../types";
+
+interface SafetyViewProps {
+  settings: AppSettings;
+  capabilities: CapabilityReport | null;
+  onSettingsChange: (settings: AppSettings) => void;
+  onNotify: (kind: "success" | "error" | "info", message: string) => void;
+  /** Rendered from the lock screen instead of inside the workspace. */
+  standalone?: boolean;
+  onBack?: () => void;
+}
+
+interface ChangePassphraseModalProps {
+  /** Pre-focus the upgrade flow when the vault uses older KDF settings. */
+  upgrade: boolean;
+  onClose: () => void;
+  onDone: () => void;
+}
+
+function ChangePassphraseModal({ upgrade, onClose, onDone }: ChangePassphraseModalProps) {
+  const { t } = useT();
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError(null);
+    if (!current) {
+      setError(t("lock.passwordRequired"));
+      return;
+    }
+    const replacement = next.trim();
+    if (replacement) {
+      const issue = checkPassword(replacement);
+      if (issue === "tooShort" || issue === "whitespace" || issue === "empty") {
+        setError(t("lock.tooShort"));
+        return;
+      }
+      if (issue === "tooLong") {
+        setError(t("lock.tooLong"));
+        return;
+      }
+      if (issue === "tooCommon") {
+        setError(t("lock.tooCommon"));
+        return;
+      }
+      if (replacement !== confirm) {
+        setError(t("lock.mismatch"));
+        return;
+      }
+    }
+    setBusy(true);
+    try {
+      await bridge.changeVaultPassphrase(current, replacement ? replacement : null);
+      onDone();
+      onClose();
+    } catch (caught) {
+      setError(describeError(caught, t));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal
+      title={t("safety.changePassphrase")}
+      onClose={busy ? () => undefined : onClose}
+      footer={
+        <>
+          <button type="button" className="btn" onClick={onClose} disabled={busy}>
+            {t("app.cancel")}
+          </button>
+          <button type="submit" form="change-passphrase-form" className="btn btn-primary" disabled={busy}>
+            {busy ? <Spinner /> : null}
+            {t("safety.changeSubmit")}
+          </button>
+        </>
+      }
+    >
+      <form id="change-passphrase-form" className="flex flex-col gap-4" onSubmit={handleSubmit}>
+        {error ? <Notice kind="error">{error}</Notice> : null}
+        {upgrade ? <Notice kind="info">{t("safety.strengthBody")}</Notice> : null}
+        <p className="text-xs text-muted">{t("safety.changePassphraseHint")}</p>
+
+        <div className="field">
+          <label className="field-label" htmlFor="passphrase-current">
+            {t("safety.currentPassword")}
+          </label>
+          <input
+            id="passphrase-current"
+            className="input"
+            type="password"
+            value={current}
+            onChange={(event) => setCurrent(event.target.value)}
+            autoComplete="current-password"
+            autoFocus
+          />
+        </div>
+
+        <div className="field">
+          <label className="field-label" htmlFor="passphrase-new">
+            {t("safety.newPassword")}
+          </label>
+          <input
+            id="passphrase-new"
+            className="input"
+            type="password"
+            value={next}
+            onChange={(event) => setNext(event.target.value)}
+            autoComplete="new-password"
+          />
+          <p className="field-hint">{t("safety.newPasswordHint")}</p>
+        </div>
+
+        {next.trim() ? (
+          <div className="field">
+            <label className="field-label" htmlFor="passphrase-confirm">
+              {t("safety.confirmNewPassword")}
+            </label>
+            <input
+              id="passphrase-confirm"
+              className="input"
+              type="password"
+              value={confirm}
+              onChange={(event) => setConfirm(event.target.value)}
+              autoComplete="new-password"
+            />
+          </div>
+        ) : null}
+      </form>
+    </Modal>
+  );
+}
+
+function SafetyCard({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="panel">
+      <div className="flex flex-col gap-1.5 p-4">
+        <h2 className="text-sm font-semibold">{title}</h2>
+        <p className="text-sm leading-relaxed text-muted">{children}</p>
+      </div>
+    </section>
+  );
+}
+
+export function SafetyView({
+  settings,
+  capabilities,
+  onSettingsChange,
+  onNotify,
+  standalone = false,
+  onBack,
+}: SafetyViewProps) {
+  const { t } = useT();
+  const [changeModal, setChangeModal] = useState<"change" | "upgrade" | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  async function saveSettings(patch: Partial<AppSettings>) {
+    setSaving(true);
+    try {
+      const saved = await bridge.updateSettings({ ...settings, ...patch });
+      onSettingsChange(saved);
+    } catch (caught) {
+      onNotify("error", describeError(caught, t));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const body = (
+    <div className="flex flex-col gap-4">
+      <SafetyCard title={t("safety.neverPasswordTitle")}>
+        {t("safety.neverPasswordBody")}
+      </SafetyCard>
+      <SafetyCard title={t("safety.keyTitle")}>{t("safety.keyBody")}</SafetyCard>
+      <SafetyCard title={t("safety.localTitle")}>{t("safety.localBody")}</SafetyCard>
+      <SafetyCard title={t("safety.networkTitle")}>{t("safety.networkBody")}</SafetyCard>
+      <SafetyCard title={t("safety.forgetTitle")}>{t("safety.forgetBody")}</SafetyCard>
+
+      <section className="panel" aria-labelledby="safety-lock-heading">
+        <div className="panel-header">
+          <h2 id="safety-lock-heading" className="panel-title">
+            {t("safety.autoLockTitle")}
+          </h2>
+          <span className="action-icon" aria-hidden="true">
+            <IconLock size={18} />
+          </span>
+        </div>
+        <div className="flex flex-col gap-3 p-4">
+          <p className="text-xs text-muted">{t("safety.autoLockHint")}</p>
+          <div className="field max-w-[260px]">
+            <label className="field-label" htmlFor="safety-auto-lock">
+              {t("safety.autoLockTitle")}
+            </label>
+            <select
+              id="safety-auto-lock"
+              className="select"
+              value={settings.autoLockMinutes}
+              disabled={saving}
+              onChange={(event) =>
+                void saveSettings({ autoLockMinutes: Number(event.target.value) })
+              }
+            >
+              <option value={0}>{t("safety.autoLockOff")}</option>
+              <option value={5}>{t("safety.autoLockMinutes", { minutes: 5 })}</option>
+              <option value={15}>{t("safety.autoLockMinutes", { minutes: 15 })}</option>
+              <option value={30}>{t("safety.autoLockMinutes", { minutes: 30 })}</option>
+            </select>
+          </div>
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={settings.lockOnMinimize}
+              disabled={saving}
+              onChange={(event) => void saveSettings({ lockOnMinimize: event.target.checked })}
+            />
+            <span>
+              <span className="block text-sm font-medium">{t("safety.lockOnMinimize")}</span>
+              <span className="block text-xs text-muted">{t("safety.lockOnMinimizeHint")}</span>
+            </span>
+          </label>
+        </div>
+      </section>
+
+      <section className="panel" aria-labelledby="safety-passphrase-heading">
+        <div className="panel-header">
+          <h2 id="safety-passphrase-heading" className="panel-title">
+            {t("safety.changePassphrase")}
+          </h2>
+          <span className="action-icon" aria-hidden="true">
+            <IconShield size={18} />
+          </span>
+        </div>
+        <div className="flex flex-col gap-3 p-4">
+          {capabilities?.vaultUpgradeAvailable ? (
+            <div className="notice notice-warning">
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-semibold">{t("safety.strengthTitle")}</p>
+                <p className="text-xs leading-relaxed">{t("safety.strengthBody")}</p>
+                <button
+                  type="button"
+                  className="btn btn-sm mt-2"
+                  onClick={() => setChangeModal("upgrade")}
+                >
+                  {t("safety.strengthAction")}
+                </button>
+              </div>
+            </div>
+          ) : null}
+          <p className="text-xs text-muted">{t("safety.changePassphraseHint")}</p>
+          <div>
+            <button type="button" className="btn" onClick={() => setChangeModal("change")}>
+              {t("safety.changePassphrase")}
+            </button>
+          </div>
+        </div>
+      </section>
+    </div>
+  );
+
+  if (standalone) {
+    return (
+      <div className="lock-screen">
+        <div className="lock-card max-w-2xl">
+          <div className="mb-4 flex items-center gap-2">
+            {onBack ? (
+              <button type="button" className="btn btn-ghost btn-sm" onClick={onBack}>
+                <IconArrowLeft size={15} />
+                {t("play.back")}
+              </button>
+            ) : null}
+            <h1 className="lock-title">{t("safety.title")}</h1>
+          </div>
+          {body}
+          {changeModal ? (
+            <ChangePassphraseModal
+              upgrade={changeModal === "upgrade"}
+              onClose={() => setChangeModal(null)}
+              onDone={() => onNotify("success", t("safety.changed"))}
+            />
+          ) : null}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="hero-card">
+        <span className="hero-icon">
+          <IconShield size={28} />
+        </span>
+        <div>
+          <h2 className="hero-title">{t("safety.title")}</h2>
+          <p className="hero-text">{t("view.safety.subtitle")}</p>
+        </div>
+      </div>
+      {body}
+      {changeModal ? (
+        <ChangePassphraseModal
+          upgrade={changeModal === "upgrade"}
+          onClose={() => setChangeModal(null)}
+          onDone={() => onNotify("success", t("safety.changed"))}
+        />
+      ) : null}
+    </div>
+  );
+}
+

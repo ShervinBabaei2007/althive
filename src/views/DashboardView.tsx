@@ -1,22 +1,23 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { bridge } from "../bridge";
-import { AccountPickerModal } from "../components/modals";
 import {
   IconAccounts,
+  IconCheck,
   IconClients,
   IconGames,
   IconPlay,
   IconPlus,
+  IconShield,
 } from "../components/icons";
 import { EmptyState, Spinner } from "../components/ui";
-import { displayNameOf, formatDateTime, initialsOf } from "../format";
+import { displayNameOf, initialsOf } from "../format";
 import { useT } from "../i18n";
 import type {
   AccountSummary,
+  AppSettings,
   CapabilityReport,
   GameLibraryData,
-  LaunchRequest,
   LibraryGame,
   ViewKey,
 } from "../types";
@@ -25,24 +26,36 @@ interface DashboardViewProps {
   accounts: AccountSummary[];
   library: GameLibraryData;
   capabilities: CapabilityReport;
+  settings: AppSettings;
   onNavigate: (view: ViewKey) => void;
-  onLaunch: (request: LaunchRequest) => void;
+  /** Opens the shared Play sheet with nothing preselected. */
+  onOpenPlaySheet: () => void;
+  /** Opens the shared Play sheet with this game preselected. */
+  onPlayGame: (game: LibraryGame) => void;
+  /** Repeats the last game and account in one click. */
+  onPlayAgain: () => void;
+  onOpenInRoblox: (placeId: number | null) => void;
   onAddAccount: () => void;
+  onOpenKeyDialog: (account: AccountSummary) => void;
 }
 
 export function DashboardView({
   accounts,
   library,
   capabilities,
+  settings,
   onNavigate,
-  onLaunch,
+  onOpenPlaySheet,
+  onPlayGame,
+  onPlayAgain,
+  onOpenInRoblox,
   onAddAccount,
+  onOpenKeyDialog,
 }: DashboardViewProps) {
-  const { t, lang } = useT();
+  const { t } = useT();
   const [runningCount, setRunningCount] = useState<number | null>(null);
   const [scanning, setScanning] = useState(capabilities.processMonitoring);
   const [scanFailed, setScanFailed] = useState(false);
-  const [gameToLaunch, setGameToLaunch] = useState<LibraryGame | null>(null);
 
   useEffect(() => {
     if (!capabilities.processMonitoring) {
@@ -85,6 +98,32 @@ export function DashboardView({
   );
   const recentGames = useMemo(() => library.recent.slice(0, 5), [library.recent]);
 
+  // Onboarding steps tick themselves from local, non-secret state.
+  const addStepDone = accounts.length > 0 || settings.noLoginPlayed;
+  const pickStepDone =
+    library.recent.length > 0 ||
+    library.savedPlaces.length > 0 ||
+    settings.lastPlayedGame !== null;
+  const playStepDone = settings.lastPlayedGame !== null;
+  const onboardingDone = addStepDone && pickStepDone && playStepDone;
+
+  const lastPlayed = settings.lastPlayedGame;
+  const lastPlayedAccount = lastPlayed
+    ? accounts.find((account) => account.userId === lastPlayed.userId) ?? null
+    : null;
+
+  function stepRow(done: boolean, label: string) {
+    return (
+      <li className="step-item">
+        <span className={`step-check ${done ? "step-check-done" : ""}`} aria-hidden="true">
+          {done ? <IconCheck size={13} /> : null}
+        </span>
+        <span className={done ? "text-muted line-through" : ""}>{label}</span>
+        <span className="sr-only">{done ? t("dash.stepDone") : ""}</span>
+      </li>
+    );
+  }
+
   return (
     <div className="flex flex-col gap-5">
       <section className="hero-card">
@@ -97,11 +136,96 @@ export function DashboardView({
         </div>
       </section>
 
+      {!onboardingDone ? (
+        <section className="panel" aria-labelledby="dashboard-start-heading">
+          <div className="panel-header">
+            <h2 id="dashboard-start-heading" className="panel-title">
+              {t("dash.startHere")}
+            </h2>
+          </div>
+          <div className="flex flex-col gap-3 p-4">
+            <ul className="step-checklist">
+              {stepRow(addStepDone, t("dash.stepAdd"))}
+              {stepRow(pickStepDone, t("dash.stepPick"))}
+              {stepRow(playStepDone, t("dash.stepPlay"))}
+            </ul>
+            <div className="flex flex-wrap gap-2">
+              {!addStepDone ? (
+                <>
+                  <button type="button" className="btn btn-primary" onClick={onAddAccount}>
+                    <IconPlus size={15} />
+                    {t("dash.stepAdd")}
+                  </button>
+                  <button type="button" className="btn" onClick={() => onOpenInRoblox(null)}>
+                    <IconPlay size={14} />
+                    {t("dash.justWantToPlay")}
+                  </button>
+                </>
+              ) : (
+                <button type="button" className="btn btn-primary" onClick={() => onNavigate("games")}>
+                  <IconGames size={15} />
+                  {t("dash.findGame")}
+                </button>
+              )}
+            </div>
+          </div>
+        </section>
+      ) : null}
+
+      {lastPlayed ? (
+        <section className="panel" aria-labelledby="dashboard-play-again-heading">
+          <div className="flex flex-wrap items-center gap-3 p-4">
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-semibold" id="dashboard-play-again-heading">
+                {t("dash.lastPlayed", { game: lastPlayed.name })}
+              </p>
+              <p className="text-xs text-muted">{t("dash.playAsDifferent")}</p>
+            </div>
+            {lastPlayedAccount && lastPlayedAccount.health === "expired" ? (
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => onOpenKeyDialog(lastPlayedAccount)}
+              >
+                <IconShield size={14} />
+                {t("dash.playAgainExpired")}
+              </button>
+            ) : lastPlayedAccount ? (
+              <button type="button" className="btn btn-primary" onClick={onPlayAgain}>
+                <IconPlay size={14} />
+                {t("dash.playAgain")}
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() =>
+                  onPlayGame({
+                    universeId: lastPlayed.universeId,
+                    placeId: lastPlayed.placeId,
+                    name: lastPlayed.name,
+                  })
+                }
+              >
+                <IconPlay size={14} />
+                {t("dash.playAgain")}
+              </button>
+            )}
+            {accounts.length <= 1 ? (
+              <button type="button" className="btn btn-sm" onClick={onAddAccount}>
+                <IconPlus size={14} />
+                {t("dash.addAnother")}
+              </button>
+            ) : null}
+          </div>
+        </section>
+      ) : null}
+
       <section
         className="grid grid-cols-1 gap-3 sm:grid-cols-3"
         aria-label={t("dash.quickActions")}
       >
-        <button type="button" className="big-action" onClick={() => onNavigate("games")}>
+        <button type="button" className="big-action" onClick={onOpenPlaySheet}>
           <span className="big-action-icon">
             <IconGames size={24} />
           </span>
@@ -195,9 +319,6 @@ export function DashboardView({
                       </span>
                       <span className="block truncate text-xs text-muted">
                         @{account.username}
-                        {account.lastUsedAt
-                          ? ` · ${formatDateTime(account.lastUsedAt, lang)}`
-                          : ""}
                       </span>
                     </span>
                     <span
@@ -255,7 +376,7 @@ export function DashboardView({
                   <button
                     type="button"
                     className="btn btn-sm btn-primary"
-                    onClick={() => setGameToLaunch(game)}
+                    onClick={() => onPlayGame(game)}
                     aria-label={`${t("games.play")} ${game.name}`}
                   >
                     <IconPlay size={13} />
@@ -267,22 +388,6 @@ export function DashboardView({
           )}
         </div>
       </section>
-
-      {gameToLaunch ? (
-        <AccountPickerModal
-          title={t("accounts.chooseAccountTitle")}
-          accounts={accounts}
-          onClose={() => setGameToLaunch(null)}
-          onSelect={(account) => {
-            onLaunch({
-              userId: account.userId,
-              target: { kind: "place", placeId: gameToLaunch.placeId, jobId: null },
-              game: gameToLaunch,
-            });
-            setGameToLaunch(null);
-          }}
-        />
-      ) : null}
     </div>
   );
 }

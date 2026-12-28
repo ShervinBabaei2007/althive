@@ -217,6 +217,8 @@ const en = {
     "A grown-up can find the .ROBLOSECURITY cookie with you: open roblox.com, press F12, open Application or Storage, choose Cookies, and copy the value of .ROBLOSECURITY.",
   "accounts.robloxCallsIt": "Roblox calls this .ROBLOSECURITY.",
   "accounts.clearClipboard": "Clear clipboard",
+  "accounts.clipboardHint":
+    "Your key is not shown again. If your browser or clipboard manager remembers it, clear the clipboard.",
   "accounts.clipboardCleared": "Clipboard cleared",
   "accounts.clipboardFailed": "Could not clear the clipboard.",
   "accounts.keyUpdateTitle": "Update {name}'s account key",
@@ -673,6 +675,8 @@ const de: Record<TranslationKey, string> = {
     "Ein Erwachsener kann das .ROBLOSECURITY-Cookie mit dir finden: öffne roblox.com, drücke F12, öffne Application oder Storage, wähle Cookies und kopiere den Wert von .ROBLOSECURITY.",
   "accounts.robloxCallsIt": "Roblox nennt das .ROBLOSECURITY.",
   "accounts.clearClipboard": "Zwischenablage leeren",
+  "accounts.clipboardHint":
+    "Dein Schlüssel wird nicht noch einmal angezeigt. Wenn dein Browser oder deine Zwischenablage-Verwaltung ihn merkt, leere die Zwischenablage.",
   "accounts.clipboardCleared": "Zwischenablage geleert",
   "accounts.clipboardFailed": "Die Zwischenablage konnte nicht geleert werden.",
   "accounts.keyUpdateTitle": "Kontschlüssel von {name} aktualisieren",

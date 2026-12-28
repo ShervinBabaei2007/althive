@@ -94,7 +94,8 @@ export const bridge = {
     call<PrivateServerTarget>("resolve_private_link", { userId, link }),
   launchGame: (userId: number, target: LaunchTarget) =>
     call<LaunchResult>("launch_game", { userId, target }),
-  openInRoblox: (placeId: number) => call<OpenResult>("open_in_roblox", { placeId }),
+  openInRoblox: (placeId: number | null) =>
+    call<OpenResult>("open_in_roblox", { placeId }),
   openExternalLink: (url: string) => call<number>("open_external_link", { url }),
 
   scanClients: () => call<RunningClient[]>("scan_clients"),

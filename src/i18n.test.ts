@@ -49,7 +49,7 @@ describe("i18n", () => {
     const t = (key: Parameters<typeof translate>[1], params?: Record<string, string | number>) =>
       translate("en", key, params);
     expect(describeError(new BridgeError("VAULT_AUTH_FAILED", "raw"), t)).toBe(
-      "That password is not right. Try again.",
+      "That passphrase is not right. Try again.",
     );
     expect(describeError(new BridgeError("NO_LAUNCHER", "raw"), t)).toContain("Sober or Vinegar");
     expect(describeError(new Error("unexpected"), t)).toBe(

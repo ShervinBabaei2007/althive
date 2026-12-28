@@ -11,12 +11,14 @@ type NotifyKind = "success" | "error" | "info";
 
 interface DiagnosticsViewProps {
   capabilities: CapabilityReport;
+  simpleMode: boolean;
   onCapabilitiesChange: (report: CapabilityReport) => void;
   onNotify: (kind: NotifyKind, message: string) => void;
 }
 
 export function DiagnosticsView({
   capabilities,
+  simpleMode,
   onCapabilitiesChange,
   onNotify,
 }: DiagnosticsViewProps) {
@@ -150,41 +152,43 @@ export function DiagnosticsView({
         </div>
       </section>
 
-      <section className="panel" aria-labelledby="diagnostics-report-heading">
-        <div className="panel-header">
-          <h2 id="diagnostics-report-heading" className="panel-title">
-            {t("diag.report")}
-          </h2>
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={() => void copyReport()}
-              disabled={loading || !text}
-            >
-              <IconCopy size={14} />
-              {t("diag.copyReport")}
-            </button>
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={() => void saveReport()}
-              disabled={loading || saving || !text}
-            >
-              {saving ? <Spinner /> : <IconDownload size={14} />}
-              {t("diag.saveReport")}
-            </button>
+      {!simpleMode ? (
+        <section className="panel" aria-labelledby="diagnostics-report-heading">
+          <div className="panel-header">
+            <h2 id="diagnostics-report-heading" className="panel-title">
+              {t("diag.report")}
+            </h2>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => void copyReport()}
+                disabled={loading || !text}
+              >
+                <IconCopy size={14} />
+                {t("diag.copyReport")}
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => void saveReport()}
+                disabled={loading || saving || !text}
+              >
+                {saving ? <Spinner /> : <IconDownload size={14} />}
+                {t("diag.saveReport")}
+              </button>
+            </div>
           </div>
-        </div>
-        <div className="flex flex-col gap-2 p-4">
-          <p className="text-xs text-muted">{t("diag.reportHint")}</p>
-          {loading ? (
-            <Spinner label={t("diag.loading")} />
-          ) : (
-            <pre className="report-pre">{text}</pre>
-          )}
-        </div>
-      </section>
+          <div className="flex flex-col gap-2 p-4">
+            <p className="text-xs text-muted">{t("diag.reportHint")}</p>
+            {loading ? (
+              <Spinner label={t("diag.loading")} />
+            ) : (
+              <pre className="report-pre">{text}</pre>
+            )}
+          </div>
+        </section>
+      ) : null}
     </div>
   );
 }

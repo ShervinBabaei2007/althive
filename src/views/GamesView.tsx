@@ -9,7 +9,6 @@ import {
 } from "react";
 
 import { bridge } from "../bridge";
-import { AccountPickerModal } from "../components/modals";
 import { IconPlay, IconSearch, IconServer, IconStar } from "../components/icons";
 import { EmptyState, Modal, Notice, Spinner } from "../components/ui";
 import { formatDecimal, formatNumber, shortId } from "../format";
@@ -30,6 +29,11 @@ interface GamesViewProps {
   library: GameLibraryData;
   onLibraryChange: (library: GameLibraryData) => void;
   onNotify: (kind: NotifyKind, message: string) => void;
+  /** Opens the shared Play sheet with this game preselected. */
+  onPlayGame: (game: LibraryGame) => void;
+  /** No-login path; `null` opens the Roblox home. */
+  onOpenInRoblox: (placeId: number | null) => void;
+  /** Direct launch used when joining a specific server. */
   onLaunch: (request: LaunchRequest) => void;
 }
 
@@ -49,9 +53,10 @@ interface ServersModalProps {
   accounts: AccountSummary[];
   onClose: () => void;
   onLaunch: (request: LaunchRequest) => void;
+  onOpenInRoblox: (placeId: number | null) => void;
 }
 
-function ServersModal({ game, accounts, onClose, onLaunch }: ServersModalProps) {
+function ServersModal({ game, accounts, onClose, onLaunch, onOpenInRoblox }: ServersModalProps) {
   const { t, lang } = useT();
   const selectId = useId();
   const [servers, setServers] = useState<ServerInfo[]>([]);
@@ -136,7 +141,22 @@ function ServersModal({ game, accounts, onClose, onLaunch }: ServersModalProps) 
     >
       <div className="flex flex-col gap-3">
         {accounts.length === 0 ? (
-          <Notice kind="warning">{t("games.noAccountToJoin")}</Notice>
+          <div className="flex flex-col gap-2">
+            <Notice kind="warning">{t("games.noAccountToJoin")}</Notice>
+            <div>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => {
+                  onOpenInRoblox(game.placeId);
+                  onClose();
+                }}
+              >
+                <IconPlay size={14} />
+                {t("games.openInRoblox")}
+              </button>
+            </div>
+          </div>
         ) : (
           <div className="flex flex-wrap items-end gap-3">
             <div className="field min-w-[200px]">
@@ -226,6 +246,8 @@ export function GamesView({
   library,
   onLibraryChange,
   onNotify,
+  onPlayGame,
+  onOpenInRoblox,
   onLaunch,
 }: GamesViewProps) {
   const { t, lang } = useT();
@@ -236,7 +258,6 @@ export function GamesView({
   const [searchError, setSearchError] = useState<string | null>(null);
   const [favoriteBusy, setFavoriteBusy] = useState<string | null>(null);
   const [serversGame, setServersGame] = useState<GameSummary | null>(null);
-  const [pickerGame, setPickerGame] = useState<LibraryGame | null>(null);
   const requestId = useRef(0);
 
   const fetchGames = useCallback(
@@ -360,7 +381,7 @@ export function GamesView({
                   favorite
                   favoriteBusy={favoriteBusy === `${game.universeId}:${game.placeId}`}
                   onToggleFavorite={() => void toggleFavorite(game)}
-                  onPlay={() => setPickerGame(game)}
+                  onPlay={() => onPlayGame(game)}
                   playLabel={`${t("games.play")} ${game.name}`}
                   favoriteLabel={`${t("games.removeFavorite")} ${game.name}`}
                 />
@@ -391,7 +412,7 @@ export function GamesView({
                   favorite={isFavorite(game)}
                   favoriteBusy={favoriteBusy === `${game.universeId}:${game.placeId}`}
                   onToggleFavorite={() => void toggleFavorite(game)}
-                  onPlay={() => setPickerGame(game)}
+                  onPlay={() => onPlayGame(game)}
                   playLabel={`${t("games.play")} ${game.name}`}
                   favoriteLabel={`${isFavorite(game) ? t("games.removeFavorite") : t("games.addFavorite")} ${game.name}`}
                 />
@@ -462,7 +483,7 @@ export function GamesView({
                       type="button"
                       className="btn btn-sm btn-primary"
                       disabled={game.placeId <= 0}
-                      onClick={() => setPickerGame(libraryGame)}
+                      onClick={() => onPlayGame(libraryGame)}
                       aria-label={`${t("games.play")} ${game.name}`}
                     >
                       <IconPlay size={13} />
@@ -482,22 +503,7 @@ export function GamesView({
           accounts={accounts}
           onClose={() => setServersGame(null)}
           onLaunch={onLaunch}
-        />
-      ) : null}
-
-      {pickerGame ? (
-        <AccountPickerModal
-          title={t("accounts.chooseAccountTitle")}
-          accounts={accounts}
-          onClose={() => setPickerGame(null)}
-          onSelect={(account) => {
-            onLaunch({
-              userId: account.userId,
-              target: { kind: "place", placeId: pickerGame.placeId, jobId: null },
-              game: pickerGame,
-            });
-            setPickerGame(null);
-          }}
+          onOpenInRoblox={onOpenInRoblox}
         />
       ) : null}
     </div>

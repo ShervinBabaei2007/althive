@@ -201,3 +201,32 @@ export const IconClientWindow = (p: IconProps) => (
     <path d="M3.5 8.5h17M6.5 6.5h.01M9 6.5h.01" />
   </Svg>
 );
+
+export const IconMoreHorizontal = (p: IconProps) => (
+  <Svg {...p}>
+    <circle cx="5" cy="12" r="1.4" />
+    <circle cx="12" cy="12" r="1.4" />
+    <circle cx="19" cy="12" r="1.4" />
+  </Svg>
+);
+
+export const IconArrowLeft = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M19 12H5M11 6l-6 6 6 6" />
+  </Svg>
+);
+
+export const IconEye = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z" />
+    <circle cx="12" cy="12" r="3" />
+  </Svg>
+);
+
+export const IconEyeOff = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M4 4l16 16" />
+    <path d="M10.6 6.9A9.8 9.8 0 0 1 12 6.8c6 0 9.5 5.2 9.5 5.2a18.5 18.5 0 0 1-3.6 3.9M6.6 8.3A18.3 18.3 0 0 0 2.5 12S6 17.2 12 17.2c1.2 0 2.3-.2 3.3-.6" />
+    <path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" />
+  </Svg>
+);

@@ -2,76 +2,175 @@ import {
   memo,
   useCallback,
   useDeferredValue,
+  useEffect,
   useMemo,
+  useRef,
   useState,
   type FormEvent,
 } from "react";
 
 import { bridge } from "../bridge";
-import { AccountFormModal, LaunchTargetModal } from "../components/modals";
+import { AccountFormModal } from "../components/modals";
 import {
   IconAccounts,
-  IconEdit,
+  IconAlert,
+  IconCheck,
+  IconInfo,
+  IconMoreHorizontal,
   IconPlay,
   IconPlus,
   IconRefresh,
   IconSearch,
   IconShield,
-  IconTrash,
 } from "../components/icons";
 import { ConfirmModal, EmptyState, Notice, Spinner } from "../components/ui";
-import { displayNameOf, formatDateTime, initialsOf } from "../format";
+import { displayNameOf, formatRelative, initialsOf } from "../format";
 import { describeError, useT } from "../i18n";
-import type {
-  AccountSummary,
-  GameLibraryData,
-  LaunchRequest,
-  ValidationBatchResult,
-} from "../types";
+import type { AccountSummary, ValidationBatchResult } from "../types";
 
 type NotifyKind = "success" | "error" | "info";
 
 interface AccountsViewProps {
   accounts: AccountSummary[];
-  library: GameLibraryData;
+  simpleMode: boolean;
   openAddSignal: number;
   onAccountsChange: (accounts: AccountSummary[]) => void;
-  onLibraryChange: (library: GameLibraryData) => void;
   onNotify: (kind: NotifyKind, message: string) => void;
-  onLaunch: (request: LaunchRequest) => void;
+  /** Opens the shared Play sheet with this account preselected. */
+  onPlayAccount: (account: AccountSummary) => void;
+  /** Opens the shared account-key update dialog. */
+  onOpenKeyDialog: (account: AccountSummary) => void;
+  /** No-login path; `null` opens the Roblox home. */
+  onOpenInRoblox: (placeId: number | null) => void;
+}
+
+interface MoreMenuProps {
+  name: string;
+  showCheck: boolean;
+  onEdit: () => void;
+  onUpdateKey: () => void;
+  onCheck: () => void;
+  onRemove: () => void;
+}
+
+/** Labeled dropdown replacing the old icon-only edit and trash buttons. */
+function MoreMenu({ name, showCheck, onEdit, onUpdateKey, onCheck, onRemove }: MoreMenuProps) {
+  const { t } = useT();
+  const [open, setOpen] = useState(false);
+  const wrapper = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+    function onPointerDown(event: Event) {
+      if (wrapper.current && !wrapper.current.contains(event.target as Node)) {
+        setOpen(false);
+      }
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setOpen(false);
+      }
+    }
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
+
+  function run(action: () => void) {
+    setOpen(false);
+    action();
+  }
+
+  return (
+    <div className="relative" ref={wrapper}>
+      <button
+        type="button"
+        className="btn btn-sm"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={`${t("accounts.more")} ${name}`}
+        onClick={() => setOpen((value) => !value)}
+      >
+        <IconMoreHorizontal size={16} />
+      </button>
+      {open ? (
+        <div className="menu-dropdown" role="menu" aria-label={`${t("accounts.more")} ${name}`}>
+          <button type="button" role="menuitem" onClick={() => run(onEdit)}>
+            {t("accounts.menuEdit")}
+          </button>
+          <button type="button" role="menuitem" onClick={() => run(onUpdateKey)}>
+            {t("accounts.menuUpdateKey")}
+          </button>
+          {showCheck ? (
+            <button type="button" role="menuitem" onClick={() => run(onCheck)}>
+              {t("accounts.checkLogin")}
+            </button>
+          ) : null}
+          <button
+            type="button"
+            role="menuitem"
+            className="menu-item-danger"
+            onClick={() => run(onRemove)}
+          >
+            {t("accounts.menuRemove")}
+          </button>
+        </div>
+      ) : null}
+    </div>
+  );
 }
 
 interface AccountCardProps {
   account: AccountSummary;
   validating: boolean;
   language: string;
-  onLaunch: (account: AccountSummary) => void;
+  onPlay: (account: AccountSummary) => void;
   onEdit: (account: AccountSummary) => void;
   onValidate: (account: AccountSummary) => void;
   onRemove: (account: AccountSummary) => void;
+  onUpdateKey: (account: AccountSummary) => void;
 }
 
 const AccountCard = memo(function AccountCard({
   account,
   validating,
   language,
-  onLaunch,
+  onPlay,
   onEdit,
   onValidate,
   onRemove,
+  onUpdateKey,
 }: AccountCardProps) {
   const { t } = useT();
   const name = displayNameOf(account);
-  const healthClass =
-    account.health === "healthy"
-      ? "badge-healthy"
-      : account.health === "expired"
-        ? "badge-expired"
-        : "badge-unchecked";
   const subtitle =
     account.displayName && account.displayName !== account.username
       ? `${account.username} · ${account.displayName}`
       : account.username;
+  const lastPlayed = formatRelative(account.lastUsedAt, language);
+
+  const statusBadge =
+    account.health === "healthy" ? (
+      <span className="badge badge-healthy">
+        <IconCheck size={12} />
+        {t("accounts.health.healthy")}
+      </span>
+    ) : account.health === "expired" ? (
+      <span className="badge badge-expired">
+        <IconAlert size={12} />
+        {t("accounts.health.expired")}
+      </span>
+    ) : (
+      <span className="badge badge-unchecked">
+        <IconInfo size={12} />
+        {t("accounts.health.unchecked")}
+      </span>
+    );
 
   return (
     <article className="account-card">
@@ -79,20 +178,11 @@ const AccountCard = memo(function AccountCard({
         <span className="avatar">{initialsOf(account)}</span>
         <div className="account-card-info">
           <div className="account-card-name">{name}</div>
-          <div className="account-card-meta">@{subtitle}</div>
-          <div className="account-card-badges">
-            <span className={`badge ${healthClass}`}>
-              {t(`accounts.health.${account.health}`)}
-            </span>
-            {account.group ? (
-              <span className="badge badge-neutral">{account.group}</span>
-            ) : null}
-            {account.stale ? (
-              <span className="badge badge-neutral" title={t("accounts.staleHint")}>
-                {t("accounts.stale")}
-              </span>
-            ) : null}
+          <div className="account-card-meta">
+            @{subtitle}
+            {account.group ? ` · ${account.group}` : ""}
           </div>
+          <div className="account-card-badges">{statusBadge}</div>
         </div>
       </div>
 
@@ -100,49 +190,66 @@ const AccountCard = memo(function AccountCard({
         <p className="truncate text-xs text-muted">{account.description}</p>
       ) : null}
       <p className="text-xs text-faint">
-        {account.lastUsedAt
-          ? t("accounts.lastPlayed", { time: formatDateTime(account.lastUsedAt, language) })
+        {lastPlayed
+          ? t("accounts.lastPlayed", { time: lastPlayed })
           : t("accounts.notPlayedYet")}
       </p>
 
       <div className="account-card-actions">
-        <button
-          type="button"
-          className="btn btn-primary flex-1"
-          onClick={() => onLaunch(account)}
-          aria-label={`${t("accounts.launch")} ${name}`}
-        >
-          <IconPlay size={14} />
-          {t("accounts.launch")}
-        </button>
-        <button
-          type="button"
-          className="btn btn-sm"
-          onClick={() => onValidate(account)}
-          disabled={validating}
-          aria-label={`${t("accounts.validate")} ${name}`}
-        >
-          {validating ? <Spinner /> : <IconShield size={14} />}
-          {validating ? t("accounts.validating") : t("accounts.validate")}
-        </button>
-        <button
-          type="button"
-          className="btn btn-sm btn-ghost btn-icon"
-          onClick={() => onEdit(account)}
-          aria-label={`${t("accounts.edit")} ${name}`}
-          title={t("accounts.edit")}
-        >
-          <IconEdit size={15} />
-        </button>
-        <button
-          type="button"
-          className="btn btn-sm btn-ghost btn-icon"
-          onClick={() => onRemove(account)}
-          aria-label={`${t("accounts.remove")} ${name}`}
-          title={t("accounts.remove")}
-        >
-          <IconTrash size={15} />
-        </button>
+        {account.health === "expired" ? (
+          <>
+            <button
+              type="button"
+              className="btn btn-primary flex-1"
+              onClick={() => onUpdateKey(account)}
+              aria-label={`${t("accounts.fixLogin")} ${name}`}
+            >
+              <IconShield size={14} />
+              {t("accounts.fixLogin")}
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => onPlay(account)}
+              aria-label={`${t("accounts.launch")} ${name}`}
+            >
+              <IconPlay size={14} />
+              {t("accounts.launch")}
+            </button>
+          </>
+        ) : (
+          <>
+            <button
+              type="button"
+              className="btn btn-primary flex-1"
+              onClick={() => onPlay(account)}
+              aria-label={`${t("accounts.launch")} ${name}`}
+            >
+              <IconPlay size={14} />
+              {t("accounts.launch")}
+            </button>
+            {account.health === "unchecked" ? (
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => onValidate(account)}
+                disabled={validating}
+                aria-label={`${t("accounts.checkLogin")} ${name}`}
+              >
+                {validating ? <Spinner /> : <IconShield size={14} />}
+                {validating ? t("accounts.validating") : t("accounts.checkLogin")}
+              </button>
+            ) : null}
+          </>
+        )}
+        <MoreMenu
+          name={name}
+          showCheck={account.health !== "unchecked"}
+          onEdit={() => onEdit(account)}
+          onUpdateKey={() => onUpdateKey(account)}
+          onCheck={() => onValidate(account)}
+          onRemove={() => onRemove(account)}
+        />
       </div>
     </article>
   );
@@ -150,12 +257,13 @@ const AccountCard = memo(function AccountCard({
 
 export function AccountsView({
   accounts,
-  library,
+  simpleMode,
   openAddSignal,
   onAccountsChange,
-  onLibraryChange,
   onNotify,
-  onLaunch,
+  onPlayAccount,
+  onOpenKeyDialog,
+  onOpenInRoblox,
 }: AccountsViewProps) {
   const { t, lang } = useT();
   const [query, setQuery] = useState("");
@@ -164,7 +272,6 @@ export function AccountsView({
   const [formModal, setFormModal] = useState<
     { mode: "add" } | { mode: "edit"; account: AccountSummary } | null
   >(() => (openAddSignal > 0 ? { mode: "add" } : null));
-  const [launchAccount, setLaunchAccount] = useState<AccountSummary | null>(null);
   const [removeTarget, setRemoveTarget] = useState<AccountSummary | null>(null);
   const [removeBusy, setRemoveBusy] = useState(false);
   const [validatingIds, setValidatingIds] = useState<ReadonlySet<number>>(new Set());
@@ -187,10 +294,12 @@ export function AccountsView({
       if (!needle) {
         return true;
       }
-      return [account.alias, account.username, account.displayName, account.group, account.description]
-        .join(" ")
-        .toLowerCase()
-        .includes(needle);
+      return (
+        [account.alias, account.username, account.displayName, account.group, account.description]
+          .join(" ")
+          .toLowerCase()
+          .includes(needle)
+      );
     });
   }, [accounts, activeGroupFilter, deferredQuery]);
 
@@ -210,13 +319,13 @@ export function AccountsView({
   const handleValidationOutcome = useCallback(
     (result: ValidationBatchResult) => {
       const failedIds = new Set(result.failures.map((failure) => failure.userId));
-      const validatedCount = result.accounts.filter(
-        (account) => !failedIds.has(account.userId),
-      ).length;
-      if (validatedCount > 0) {
-        onNotify("success", t("accounts.validationDone", { ok: validatedCount }));
+      const checked = result.accounts.filter((account) => !failedIds.has(account.userId));
+      const ready = checked.filter((account) => account.health === "healthy").length;
+      const needsFix = checked.filter((account) => account.health === "expired").length;
+      if (checked.length > 0) {
+        onNotify("success", t("accounts.checkSummary", { ready, needsFix }));
       }
-      if (result.failures.length === 1 && validatedCount === 0) {
+      if (result.failures.length === 1 && checked.length === 0) {
         onNotify(
           "error",
           t("accounts.validationSingleFailed", { message: result.failures[0]?.message ?? "" }),
@@ -261,7 +370,6 @@ export function AccountsView({
     [handleValidationOutcome, mergeValidation, onNotify, t],
   );
 
-  const handleLaunchClick = useCallback((account: AccountSummary) => setLaunchAccount(account), []);
   const handleEditClick = useCallback(
     (account: AccountSummary) => setFormModal({ mode: "edit", account }),
     [],
@@ -347,10 +455,20 @@ export function AccountsView({
             hint={accounts.length === 0 ? t("accounts.emptyHintFirst") : t("accounts.emptyHint")}
             action={
               accounts.length === 0 ? (
-                <button type="button" className="btn btn-primary" onClick={openAddModal}>
-                  <IconPlus size={16} />
-                  {t("accounts.add")}
-                </button>
+                <div className="flex flex-wrap justify-center gap-2">
+                  <button type="button" className="btn btn-primary" onClick={openAddModal}>
+                    <IconPlus size={16} />
+                    {t("accounts.add")}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => onOpenInRoblox(null)}
+                  >
+                    <IconPlay size={14} />
+                    {t("dash.justWantToPlay")}
+                  </button>
+                </div>
               ) : undefined
             }
           />
@@ -363,10 +481,11 @@ export function AccountsView({
               account={account}
               validating={validatingIds.has(account.userId) || validatingAll}
               language={lang}
-              onLaunch={handleLaunchClick}
+              onPlay={onPlayAccount}
               onEdit={handleEditClick}
               onValidate={validateOne}
               onRemove={handleRemoveClick}
+              onUpdateKey={onOpenKeyDialog}
             />
           ))}
         </div>
@@ -377,7 +496,9 @@ export function AccountsView({
           mode={formModal.mode}
           account={formModal.mode === "edit" ? formModal.account : undefined}
           existingGroups={groups}
+          simpleMode={simpleMode}
           onClose={() => setFormModal(null)}
+          onOpenInRoblox={() => onOpenInRoblox(null)}
           onSaved={(saved, mode) => {
             if (mode === "add") {
               onAccountsChange([...accounts, saved]);
@@ -389,16 +510,6 @@ export function AccountsView({
               onNotify("success", t("accounts.updated"));
             }
           }}
-        />
-      ) : null}
-
-      {launchAccount ? (
-        <LaunchTargetModal
-          account={launchAccount}
-          library={library}
-          onClose={() => setLaunchAccount(null)}
-          onLibraryChange={onLibraryChange}
-          onLaunch={onLaunch}
         />
       ) : null}
 

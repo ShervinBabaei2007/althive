@@ -5,6 +5,7 @@ import { chooseBackupDestination, chooseImportFile } from "../dialogs";
 import { IconDownload, IconUpload } from "../components/icons";
 import { ConfirmModal, Notice, Spinner } from "../components/ui";
 import { describeError, useT } from "../i18n";
+import { checkPassword } from "../passwordPolicy";
 import type { AccountSummary, ImportSummary } from "../types";
 
 type NotifyKind = "success" | "error" | "info";
@@ -33,8 +34,13 @@ export function BackupView({ accounts, onAccountsChange, onNotify }: BackupViewP
   async function handleExport(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setExportError(null);
-    if (exportPassword.length < 8) {
+    const issue = checkPassword(exportPassword);
+    if (issue === "tooShort" || issue === "whitespace" || issue === "empty") {
       setExportError(t("backup.passwordTooShort"));
+      return;
+    }
+    if (issue === "tooCommon") {
+      setExportError(t("backup.passwordTooCommon"));
       return;
     }
     if (exportPassword !== exportConfirm) {
@@ -153,6 +159,7 @@ export function BackupView({ accounts, onAccountsChange, onNotify }: BackupViewP
                 autoComplete="new-password"
               />
               <p className="field-hint">{t("backup.exportNote")}</p>
+              <p className="field-hint">{t("backup.fileWarning")}</p>
             </div>
             <div className="flex flex-wrap items-center gap-3">
               <button type="submit" className="btn btn-primary" disabled={exportBusy}>
@@ -177,6 +184,7 @@ export function BackupView({ accounts, onAccountsChange, onNotify }: BackupViewP
           </div>
           <form className="flex flex-col gap-4 p-4" onSubmit={handleImport}>
             <p className="text-sm text-muted">{t("backup.importHint")}</p>
+            <p className="text-xs text-faint">{t("backup.plaintextHint")}</p>
             {importError ? <Notice kind="error">{importError}</Notice> : null}
             {summary ? (
               <Notice kind="success">

@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 
@@ -29,9 +29,11 @@ vi.mock("./bridge", async (importOriginal) => {
       createVault: vi.fn(),
       unlockVault: vi.fn(),
       lockVault: vi.fn(),
+      changeVaultPassphrase: vi.fn(),
       listAccounts: vi.fn(),
       addAccount: vi.fn(),
       updateAccount: vi.fn(),
+      updateAccountKey: vi.fn(),
       removeAccount: vi.fn(),
       validateAccounts: vi.fn(),
       importAccounts: vi.fn(),
@@ -40,18 +42,22 @@ vi.mock("./bridge", async (importOriginal) => {
       getServers: vi.fn(),
       resolvePrivateLink: vi.fn(),
       launchGame: vi.fn(),
+      openInRoblox: vi.fn(),
+      openExternalLink: vi.fn(),
       scanClients: vi.fn(),
       listWindows: vi.fn(),
       focusWindow: vi.fn(),
       getLibrary: vi.fn(),
       toggleFavorite: vi.fn(),
       recordRecent: vi.fn(),
+      recordLastPlayed: vi.fn(),
       clearRecent: vi.fn(),
       savePlace: vi.fn(),
       removeSavedPlace: vi.fn(),
       getSettings: vi.fn(),
       updateSettings: vi.fn(),
       getCapabilities: vi.fn(),
+      checkForUpdates: vi.fn(),
       getDiagnosticsText: vi.fn(),
       exportDiagnostics: vi.fn(),
     },
@@ -73,9 +79,11 @@ const api = {
   createVault: mockOf("createVault"),
   unlockVault: mockOf("unlockVault"),
   lockVault: mockOf("lockVault"),
+  changeVaultPassphrase: mockOf("changeVaultPassphrase"),
   listAccounts: mockOf("listAccounts"),
   addAccount: mockOf("addAccount"),
   updateAccount: mockOf("updateAccount"),
+  updateAccountKey: mockOf("updateAccountKey"),
   removeAccount: mockOf("removeAccount"),
   validateAccounts: mockOf("validateAccounts"),
   importAccounts: mockOf("importAccounts"),
@@ -84,20 +92,24 @@ const api = {
   getServers: mockOf("getServers"),
   resolvePrivateLink: mockOf("resolvePrivateLink"),
   launchGame: mockOf("launchGame"),
+  openInRoblox: mockOf("openInRoblox"),
+  openExternalLink: mockOf("openExternalLink"),
   scanClients: mockOf("scanClients"),
   listWindows: mockOf("listWindows"),
   focusWindow: mockOf("focusWindow"),
   getLibrary: mockOf("getLibrary"),
   toggleFavorite: mockOf("toggleFavorite"),
   recordRecent: mockOf("recordRecent"),
+  recordLastPlayed: mockOf("recordLastPlayed"),
   clearRecent: mockOf("clearRecent"),
   savePlace: mockOf("savePlace"),
   removeSavedPlace: mockOf("removeSavedPlace"),
-  getCapabilities: mockOf("getCapabilities"),
-  getDiagnosticsText: mockOf("getDiagnosticsText"),
-  exportDiagnostics: mockOf("exportDiagnostics"),
   getSettings: mockOf("getSettings"),
   updateSettings: mockOf("updateSettings"),
+  getCapabilities: mockOf("getCapabilities"),
+  checkForUpdates: mockOf("checkForUpdates"),
+  getDiagnosticsText: mockOf("getDiagnosticsText"),
+  exportDiagnostics: mockOf("exportDiagnostics"),
 };
 
 const chooseImportFileMock = vi.mocked(chooseImportFile);
@@ -111,18 +123,26 @@ const defaultSettings: AppSettings = {
   confirmBeforeLaunch: true,
   reducedMotion: false,
   clientRefreshSeconds: 2,
-  lowEndMode: false,
   multiInstance: false,
+  lowEndMode: false,
+  simpleMode: true,
+  autoLockMinutes: 15,
+  lockOnMinimize: false,
+  checkUpdates: true,
+  skippedUpdateVersion: "",
+  noLoginPlayed: false,
+  lastPlayedGame: null,
 };
 
 const capabilities: CapabilityReport = {
-  appVersion: "0.1.0",
+  appVersion: "0.13.0",
   platform: "linux",
   arch: "x86_64",
   processMonitoring: true,
   windowManagement: true,
   launcherKind: "sober",
   vaultInitialized: true,
+  vaultUpgradeAvailable: false,
 };
 
 const baseAccount: AccountSummary = {
@@ -137,6 +157,12 @@ const baseAccount: AccountSummary = {
   lastUsedAt: "2026-01-02T03:04:05Z",
   lastValidatedAt: null,
   stale: false,
+};
+
+const expiredAccount: AccountSummary = {
+  ...baseAccount,
+  valid: false,
+  health: "expired",
 };
 
 const secondAccount: AccountSummary = {
@@ -195,14 +221,17 @@ beforeEach(() => {
   delete document.documentElement.dataset.theme;
   delete document.documentElement.dataset.reducedMotion;
   document.documentElement.lang = "en";
+  Object.defineProperty(document, "hidden", { value: false, configurable: true });
 
   api.bootstrap.mockResolvedValue(readyState());
   api.createVault.mockResolvedValue([baseAccount]);
   api.unlockVault.mockResolvedValue([baseAccount]);
   api.lockVault.mockResolvedValue(undefined);
+  api.changeVaultPassphrase.mockResolvedValue(undefined);
   api.listAccounts.mockResolvedValue([baseAccount]);
   api.addAccount.mockResolvedValue(secondAccount);
   api.updateAccount.mockResolvedValue(baseAccount);
+  api.updateAccountKey.mockResolvedValue(baseAccount);
   api.removeAccount.mockResolvedValue(undefined);
   api.validateAccounts.mockResolvedValue({ accounts: [], failures: [] });
   api.importAccounts.mockResolvedValue({
@@ -214,22 +243,31 @@ beforeEach(() => {
   api.getServers.mockResolvedValue({ servers: [], nextPageCursor: null });
   api.resolvePrivateLink.mockResolvedValue({ placeId: 202, linkCode: "code-1" });
   api.launchGame.mockResolvedValue({ pid: 4321, account: baseAccount });
+  api.openInRoblox.mockResolvedValue({ pid: 1234, url: "https://www.roblox.com" });
+  api.openExternalLink.mockResolvedValue(1234);
   api.scanClients.mockResolvedValue([]);
   api.listWindows.mockResolvedValue([]);
   api.focusWindow.mockResolvedValue(undefined);
   api.getLibrary.mockResolvedValue(emptyLibrary);
   api.toggleFavorite.mockResolvedValue(true);
   api.recordRecent.mockResolvedValue(undefined);
+  api.recordLastPlayed.mockResolvedValue(undefined);
   api.clearRecent.mockResolvedValue(undefined);
   api.savePlace.mockResolvedValue(emptyLibrary);
   api.removeSavedPlace.mockResolvedValue(emptyLibrary);
-  api.getCapabilities.mockResolvedValue(capabilities);
-  api.getDiagnosticsText.mockResolvedValue("AltHive 0.1.0\nPlatform: linux (x86_64)\n");
-  api.exportDiagnostics.mockResolvedValue(undefined);
   api.getSettings.mockResolvedValue({ ...defaultSettings });
   api.updateSettings.mockImplementation((settings: AppSettings) =>
     Promise.resolve(settings),
   );
+  api.getCapabilities.mockResolvedValue(capabilities);
+  api.checkForUpdates.mockResolvedValue({
+    currentVersion: "0.13.0",
+    latestVersion: null,
+    updateAvailable: false,
+    downloadUrl: null,
+  });
+  api.getDiagnosticsText.mockResolvedValue("AltHive 0.13.0\nPlatform: linux (x86_64)\n");
+  api.exportDiagnostics.mockResolvedValue(undefined);
 
   chooseImportFileMock.mockResolvedValue(null);
   chooseBackupDestinationMock.mockResolvedValue(null);
@@ -245,22 +283,22 @@ describe("vault access", () => {
     render(<App />);
 
     await screen.findByRole("heading", { name: "Welcome to AltHive!" });
-    await user.type(screen.getByLabelText("Password"), "short");
-    await user.type(screen.getByLabelText("Type password again"), "short");
+    await user.type(screen.getByLabelText("Passphrase"), "short");
+    await user.type(screen.getByLabelText("Type passphrase again"), "short");
     await user.click(screen.getByRole("button", { name: "Start using AltHive" }));
-    expect(screen.getByText("Use at least 8 letters or numbers.")).toBeInTheDocument();
+    expect(screen.getByText("Use at least 12 characters or four words.")).toBeInTheDocument();
     expect(api.createVault).not.toHaveBeenCalled();
 
-    await user.clear(screen.getByLabelText("Password"));
-    await user.type(screen.getByLabelText("Password"), "longpassword");
-    await user.clear(screen.getByLabelText("Type password again"));
-    await user.type(screen.getByLabelText("Type password again"), "differentpass");
+    await user.clear(screen.getByLabelText("Passphrase"));
+    await user.type(screen.getByLabelText("Passphrase"), "longpassword");
+    await user.clear(screen.getByLabelText("Type passphrase again"));
+    await user.type(screen.getByLabelText("Type passphrase again"), "differentpass");
     await user.click(screen.getByRole("button", { name: "Start using AltHive" }));
-    expect(screen.getByText("The passwords are not the same. Try again.")).toBeInTheDocument();
+    expect(screen.getByText("The passphrases are not the same. Try again.")).toBeInTheDocument();
     expect(api.createVault).not.toHaveBeenCalled();
 
-    await user.clear(screen.getByLabelText("Type password again"));
-    await user.type(screen.getByLabelText("Type password again"), "longpassword");
+    await user.clear(screen.getByLabelText("Type passphrase again"));
+    await user.type(screen.getByLabelText("Type passphrase again"), "longpassword");
     await user.click(screen.getByRole("button", { name: "Start using AltHive" }));
     await screen.findByRole("heading", { level: 1, name: "Home" });
     expect(api.createVault).toHaveBeenCalledWith("longpassword");
@@ -278,16 +316,16 @@ describe("vault access", () => {
 
     await screen.findByRole("heading", { name: "Welcome back!" });
     await user.click(screen.getByRole("button", { name: "Open my accounts" }));
-    expect(screen.getByText("Type your password first.")).toBeInTheDocument();
+    expect(screen.getByText("Type your passphrase first.")).toBeInTheDocument();
     expect(api.unlockVault).not.toHaveBeenCalled();
 
-    await user.type(screen.getByLabelText("Password"), "wrong-password");
+    await user.type(screen.getByLabelText("Passphrase"), "wrong-password");
     await user.click(screen.getByRole("button", { name: "Open my accounts" }));
-    await screen.findByText("That password is not right. Try again.");
+    await screen.findByText("That passphrase is not right. Try again.");
     expect(api.unlockVault).toHaveBeenNthCalledWith(1, "wrong-password");
 
-    await user.clear(screen.getByLabelText("Password"));
-    await user.type(screen.getByLabelText("Password"), "good-password");
+    await user.clear(screen.getByLabelText("Passphrase"));
+    await user.type(screen.getByLabelText("Passphrase"), "good-password");
     await user.click(screen.getByRole("button", { name: "Open my accounts" }));
     await screen.findByRole("heading", { level: 1, name: "Home" });
     expect(api.unlockVault).toHaveBeenNthCalledWith(2, "good-password");
@@ -316,6 +354,20 @@ describe("vault access", () => {
     await user.click(screen.getByRole("button", { name: "Lock" }));
     await screen.findByRole("heading", { name: "Welcome back!" });
     expect(api.lockVault).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText("Main")).not.toBeInTheDocument();
+  });
+
+  it("locks when the window is hidden and lock-on-minimize is on", async () => {
+    api.bootstrap.mockResolvedValue(
+      readyState({ settings: { ...defaultSettings, lockOnMinimize: true } }),
+    );
+    await renderReady();
+
+    Object.defineProperty(document, "hidden", { value: true, configurable: true });
+    fireEvent(document, new Event("visibilitychange"));
+
+    await screen.findByRole("heading", { name: "Welcome back!" });
+    expect(api.lockVault).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -334,37 +386,47 @@ describe("accounts workspace", () => {
 
     await user.click(screen.getByRole("button", { name: "Add account" }));
     const addDialog = openDialog();
-    await within(addDialog).findByRole("heading", { name: "Add account" });
+    await within(addDialog).findByRole("heading", { name: "Add an account" });
+    await user.click(
+      within(addDialog).getByRole("button", { name: /Add for later with an account key/ }),
+    );
+    expect(
+      within(addDialog).getByText("Open roblox.com in your browser and sign in."),
+    ).toBeInTheDocument();
     await user.type(
-      within(addDialog).getByLabelText("Roblox login code"),
+      within(addDialog).getByLabelText("Account key"),
       "synthetic-cookie",
     );
     await user.type(within(addDialog).getByLabelText("Nickname (optional)"), "Second");
-    await user.type(within(addDialog).getByLabelText("Group (optional)"), "Alts");
     await user.click(within(addDialog).getByRole("button", { name: "Add account" }));
     await waitFor(() =>
       expect(api.addAccount).toHaveBeenCalledWith({
         securityToken: "synthetic-cookie",
         alias: "Second",
-        group: "Alts",
+        group: "",
         description: "",
       }),
     );
+    await within(addDialog).findByText("Account added");
+
+    const writeText = vi
+      .spyOn(navigator.clipboard, "writeText")
+      .mockResolvedValue(undefined);
+    await user.click(within(addDialog).getByRole("button", { name: "Clear clipboard" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(""));
+    expect(await within(addDialog).findByText("Clipboard cleared")).toBeInTheDocument();
+    const closeButtons = within(addDialog).getAllByRole("button", { name: "Close" });
+    await user.click(closeButtons[closeButtons.length - 1]!);
     expect(await screen.findByText("Second")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Play Main" }));
-    const launchDialog = openDialog();
-    await within(launchDialog).findByRole("heading", { name: "Play as Main" });
-    await user.type(within(launchDialog).getByLabelText("Game ID"), "1818");
-    await user.click(within(launchDialog).getByRole("button", { name: "Play now" }));
-
-    const confirmDialog = openDialog();
-    await within(confirmDialog).findByRole("heading", { name: "Open Roblox?" });
-    api.launchGame.mockResolvedValueOnce({
-      pid: 4321,
-      account: { ...baseAccount, lastUsedAt: "2026-02-01T10:00:00Z" },
-    });
-    await user.click(within(confirmDialog).getByRole("button", { name: "Play now" }));
+    const playDialog = openDialog();
+    await within(playDialog).findByRole("heading", { name: "Choose a game" });
+    await user.click(within(playDialog).getByText("Have a game ID?"));
+    await user.type(within(playDialog).getByLabelText("Game ID"), "1818");
+    await user.click(within(playDialog).getByRole("button", { name: "Choose game" }));
+    await within(playDialog).findByText("You are joining game 1818 as Main.");
+    await user.click(within(playDialog).getByRole("button", { name: "Play now" }));
     expect(await screen.findByText("Roblox is opening as Main!")).toBeInTheDocument();
     expect(api.launchGame).toHaveBeenCalledWith(1001, {
       kind: "place",
@@ -376,17 +438,94 @@ describe("accounts workspace", () => {
       accounts: [{ ...baseAccount, lastValidatedAt: "2026-02-01T10:05:00Z" }],
       failures: [],
     });
-    await user.click(screen.getByRole("button", { name: "Check Main" }));
-    expect(await screen.findByText("Checked 1 accounts.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "More Main" }));
+    await user.click(screen.getByRole("menuitem", { name: "Check login" }));
+    expect(await screen.findByText("1 ready, 0 need a new login")).toBeInTheDocument();
     expect(api.validateAccounts).toHaveBeenCalledWith([1001]);
 
-    await user.click(screen.getByRole("button", { name: "Remove Second" }));
+    await user.click(screen.getByRole("button", { name: "More Second" }));
+    await user.click(screen.getByRole("menuitem", { name: "Remove account" }));
     const removeDialog = openDialog();
     await within(removeDialog).findByRole("heading", { name: "Remove this account?" });
     await user.click(within(removeDialog).getByRole("button", { name: "Remove account" }));
     await waitFor(() => expect(api.removeAccount).toHaveBeenCalledWith(2002));
     await waitFor(() => expect(screen.queryByText("Second")).not.toBeInTheDocument());
     expect(await screen.findByText("Account removed")).toBeInTheDocument();
+  });
+
+  it("offers the no-login choice in the add-account helper", async () => {
+    const user = userEvent.setup();
+    await renderReady();
+    await user.click(screen.getByRole("button", { name: "My accounts" }));
+    await screen.findByText(/@fixture_user/);
+
+    await user.click(screen.getByRole("button", { name: "Add account" }));
+    const addDialog = openDialog();
+    await within(addDialog).findByRole("heading", { name: "Add an account" });
+    await within(addDialog).findByText("Open in Roblox");
+    await within(addDialog).findByText(
+      "Play with the account you are already signed in to in Roblox. No key needed.",
+    );
+    await user.click(within(addDialog).getByRole("button", { name: /Open in Roblox/ }));
+
+    await waitFor(() => expect(api.openInRoblox).toHaveBeenCalledWith(null));
+    expect(await screen.findByText("Roblox is opening!")).toBeInTheDocument();
+  });
+
+  it("requires an account key before adding", async () => {
+    const user = userEvent.setup();
+    await renderReady();
+    await user.click(screen.getByRole("button", { name: "My accounts" }));
+    await screen.findByText(/@fixture_user/);
+
+    await user.click(screen.getByRole("button", { name: "Add account" }));
+    const addDialog = openDialog();
+    await within(addDialog).findByRole("heading", { name: "Add an account" });
+    await user.click(
+      within(addDialog).getByRole("button", { name: /Add for later with an account key/ }),
+    );
+    await user.click(within(addDialog).getByRole("button", { name: "Add account" }));
+    expect(await within(addDialog).findByText("Paste your account key first.")).toBeInTheDocument();
+    expect(api.addAccount).not.toHaveBeenCalled();
+  });
+
+  it("updates an account key from the More menu", async () => {
+    api.updateAccountKey.mockResolvedValueOnce({
+      ...baseAccount,
+      lastValidatedAt: "2026-02-01T10:05:00Z",
+    });
+    const user = userEvent.setup();
+    await renderReady();
+    await user.click(screen.getByRole("button", { name: "My accounts" }));
+    await screen.findByText(/@fixture_user/);
+
+    await user.click(screen.getByRole("button", { name: "More Main" }));
+    await user.click(screen.getByRole("menuitem", { name: "Update account key" }));
+    const keyDialog = openDialog();
+    await within(keyDialog).findByRole("heading", { name: "Update Main's account key" });
+    await user.type(within(keyDialog).getByLabelText("Account key"), "fresh-key-value");
+    await user.click(
+      within(keyDialog).getByRole("button", { name: "Update account key" }),
+    );
+    await waitFor(() =>
+      expect(api.updateAccountKey).toHaveBeenCalledWith(1001, "fresh-key-value"),
+    );
+    expect(await screen.findByText("Account key updated")).toBeInTheDocument();
+  });
+
+  it("checks all accounts and shows a summary", async () => {
+    api.validateAccounts.mockResolvedValueOnce({
+      accounts: [{ ...baseAccount, lastValidatedAt: "2026-02-01T10:05:00Z" }],
+      failures: [],
+    });
+    const user = userEvent.setup();
+    await renderReady();
+    await user.click(screen.getByRole("button", { name: "My accounts" }));
+    await screen.findByText(/@fixture_user/);
+
+    await user.click(screen.getByRole("button", { name: "Check all accounts" }));
+    expect(await screen.findByText("1 ready, 0 need a new login")).toBeInTheDocument();
+    expect(api.validateAccounts).toHaveBeenCalledTimes(1);
   });
 
   it("saves launched place IDs and joins saved places with one click", async () => {
@@ -414,14 +553,14 @@ describe("accounts workspace", () => {
     await screen.findByText(/@fixture_user/);
 
     await user.click(screen.getByRole("button", { name: "Play Main" }));
-    const launchDialog = openDialog();
-    await within(launchDialog).findByRole("heading", { name: "Play as Main" });
-    expect(within(launchDialog).getByText("Crossroads")).toBeInTheDocument();
+    const playDialog = openDialog();
+    await within(playDialog).findByRole("heading", { name: "Choose a game" });
+    expect(within(playDialog).getByText("Crossroads")).toBeInTheDocument();
 
-    await user.click(within(launchDialog).getByRole("button", { name: "Use Crossroads" }));
-    expect(within(launchDialog).getByLabelText("Game ID")).toHaveValue("1818");
+    await user.click(within(playDialog).getByRole("button", { name: "Use Crossroads" }));
+    expect(within(playDialog).getByLabelText("Game ID")).toHaveValue("1818");
 
-    await user.click(within(launchDialog).getByRole("button", { name: "Play Crossroads" }));
+    await user.click(within(playDialog).getByRole("button", { name: "Play Crossroads" }));
     await waitFor(() =>
       expect(api.launchGame).toHaveBeenCalledWith(1001, {
         kind: "place",
@@ -432,21 +571,25 @@ describe("accounts workspace", () => {
 
     await user.click(screen.getByRole("button", { name: "Play Main" }));
     const manualDialog = openDialog();
+    await within(manualDialog).findByRole("heading", { name: "Choose a game" });
+    await user.click(within(manualDialog).getByText("Have a game ID?"));
     await user.type(within(manualDialog).getByLabelText("Game ID"), "999");
-    await user.click(within(manualDialog).getByRole("button", { name: "Play now" }));
+    await user.click(within(manualDialog).getByRole("button", { name: "Choose game" }));
     await waitFor(() => expect(api.savePlace).toHaveBeenCalledWith(999));
+    await within(manualDialog).findByText("You are joining game 999 as Main.");
+    await user.click(within(manualDialog).getByRole("button", { name: "Play now" }));
+    await waitFor(() =>
+      expect(api.launchGame).toHaveBeenCalledWith(1001, {
+        kind: "place",
+        placeId: 999,
+        jobId: null,
+      }),
+    );
   });
 
   it("updates account health when validation reports an expired cookie", async () => {
     api.validateAccounts.mockResolvedValueOnce({
-      accounts: [
-        {
-          ...baseAccount,
-          valid: false,
-          health: "expired",
-          lastValidatedAt: "2026-02-01T10:05:00Z",
-        },
-      ],
+      accounts: [{ ...baseAccount, valid: false, health: "expired" }],
       failures: [
         { userId: 1001, message: "This account cookie is invalid or has expired" },
       ],
@@ -456,19 +599,23 @@ describe("accounts workspace", () => {
     await user.click(screen.getByRole("button", { name: "My accounts" }));
     expect(await screen.findByText("Ready to play")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Check Main" }));
+    await user.click(screen.getByRole("button", { name: "More Main" }));
+    await user.click(screen.getByRole("menuitem", { name: "Check login" }));
     expect(
       await screen.findByText(
         "Could not check this account: This account cookie is invalid or has expired",
       ),
     ).toBeInTheDocument();
-    expect(await screen.findByText("Needs new login")).toBeInTheDocument();
-    expect(screen.queryByText("Checked 1 accounts.")).not.toBeInTheDocument();
+    expect(await screen.findByText("Login expired")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Fix login Main" })).toBeInTheDocument();
+    expect(screen.queryByText("1 ready, 0 need a new login")).not.toBeInTheDocument();
   });
 
   it("resolves a private server link with the launching account", async () => {
     api.bootstrap.mockResolvedValue(
-      readyState({ settings: { ...defaultSettings, confirmBeforeLaunch: false } }),
+      readyState({
+        settings: { ...defaultSettings, confirmBeforeLaunch: false, simpleMode: false },
+      }),
     );
     const user = userEvent.setup();
     await renderReady();
@@ -476,15 +623,19 @@ describe("accounts workspace", () => {
     await screen.findByText(/@fixture_user/);
 
     await user.click(screen.getByRole("button", { name: "Play Main" }));
-    const launchDialog = openDialog();
-    await within(launchDialog).findByRole("heading", { name: "Play as Main" });
-    await user.click(within(launchDialog).getByLabelText("In a private server"));
+    const playDialog = openDialog();
+    await within(playDialog).findByRole("heading", { name: "Choose a game" });
+    await user.click(within(playDialog).getByText("Have a game ID?"));
+    await user.type(within(playDialog).getByLabelText("Game ID"), "202");
+    await user.click(within(playDialog).getByRole("button", { name: "Choose game" }));
+    await user.click(within(playDialog).getByText("More options"));
+    await user.click(within(playDialog).getByLabelText("In a private server"));
     const link = "https://www.roblox.com/share?code=abc123&type=Server";
     await user.type(
-      within(launchDialog).getByLabelText("Private server link or code"),
+      within(playDialog).getByLabelText("Private server link or code"),
       link,
     );
-    await user.click(within(launchDialog).getByRole("button", { name: "Play now" }));
+    await user.click(within(playDialog).getByRole("button", { name: "Play now" }));
 
     await waitFor(() =>
       expect(api.resolvePrivateLink).toHaveBeenCalledWith(1001, link),
@@ -502,9 +653,6 @@ describe("accounts workspace", () => {
 
 describe("games workspace", () => {
   it("searches, launches with an account, and joins a server", async () => {
-    api.bootstrap.mockResolvedValue(
-      readyState({ settings: { ...defaultSettings, confirmBeforeLaunch: false } }),
-    );
     api.searchGames.mockImplementation((query: unknown) =>
       Promise.resolve(query === "quest" ? [gameSummaryB] : [gameSummaryA]),
     );
@@ -528,9 +676,11 @@ describe("games workspace", () => {
     expect(api.searchGames).toHaveBeenCalledWith("quest");
 
     await user.click(screen.getByRole("button", { name: "Play Beta Fixture" }));
-    const pickerDialog = openDialog();
-    await within(pickerDialog).findByRole("heading", { name: "Who is playing?" });
-    await user.click(within(pickerDialog).getByRole("button", { name: /Main/ }));
+    const playDialog = openDialog();
+    await within(playDialog).findByRole("heading", { name: "Who is playing?" });
+    await user.click(within(playDialog).getByRole("button", { name: /Main/ }));
+    await within(playDialog).findByText("You are joining Beta Fixture as Main.");
+    await user.click(within(playDialog).getByRole("button", { name: "Play now" }));
     expect(await screen.findByText("Roblox is opening as Main!")).toBeInTheDocument();
     expect(api.launchGame).toHaveBeenCalledWith(1001, {
       kind: "place",
@@ -549,6 +699,12 @@ describe("games workspace", () => {
     await user.click(
       within(serversDialog).getByRole("button", { name: "Join Fixture Server" }),
     );
+    const confirmDialog = openDialog();
+    await within(confirmDialog).findByRole("heading", { name: "Open Roblox?" });
+    expect(
+      within(confirmDialog).getByText("Open Beta Fixture as Main?"),
+    ).toBeInTheDocument();
+    await user.click(within(confirmDialog).getByRole("button", { name: "Play now" }));
     expect(api.launchGame).toHaveBeenLastCalledWith(1001, {
       kind: "place",
       placeId: 202,
@@ -577,6 +733,24 @@ describe("games workspace", () => {
       screen.getByRole("heading", { name: "Favorite games" }),
     ).toBeInTheDocument();
   });
+
+  it("offers Open in Roblox from the play sheet when there are no accounts", async () => {
+    api.listAccounts.mockResolvedValue([]);
+    api.searchGames.mockResolvedValue([gameSummaryB]);
+    const user = userEvent.setup();
+    await renderReady();
+
+    await user.click(screen.getByRole("button", { name: "Play games" }));
+    await screen.findByText("Beta Fixture");
+    await user.click(screen.getByRole("button", { name: "Play Beta Fixture" }));
+    const playDialog = openDialog();
+    await within(playDialog).findByRole("heading", { name: "Who is playing?" });
+    expect(within(playDialog).getByText(/No accounts yet\./)).toBeInTheDocument();
+    await user.click(within(playDialog).getByRole("button", { name: "Open in Roblox" }));
+
+    await waitFor(() => expect(api.openInRoblox).toHaveBeenCalledWith(202));
+    expect(await screen.findByText("Roblox is opening!")).toBeInTheDocument();
+  });
 });
 
 describe("running clients workspace", () => {
@@ -591,10 +765,11 @@ describe("running clients workspace", () => {
     await renderReady();
 
     await user.click(screen.getByRole("button", { name: "Open games" }));
-    expect(await screen.findByText("sober")).toBeInTheDocument();
+    expect(await screen.findByText("Roblox Fixture")).toBeInTheDocument();
+    await user.click(screen.getByText("More details"));
+    expect(screen.getByText("sober")).toBeInTheDocument();
     expect(screen.getByText("5.0%")).toBeInTheDocument();
     expect(screen.getByText("512.0 MiB")).toBeInTheDocument();
-    expect(await screen.findByText("Roblox Fixture")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Show Roblox Fixture" }));
     await waitFor(() => expect(api.focusWindow).toHaveBeenCalledWith("0xabc"));
@@ -629,20 +804,34 @@ describe("backup and restore workspace", () => {
     await renderReady();
     await user.click(screen.getByRole("button", { name: "Save a copy" }));
 
-    await user.type(screen.getByLabelText("Password for this backup"), "backup-pass");
+    await user.type(screen.getByLabelText("Password for this backup"), "short-pass");
     await user.type(screen.getByLabelText("Type the password again"), "other-pass");
     await user.click(screen.getByRole("button", { name: "Save backup" }));
-    expect(await screen.findByText("The backup passwords are not the same. Try again.")).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        "Use at least 12 characters or four words for the backup password.",
+      ),
+    ).toBeInTheDocument();
+    expect(api.exportBackup).not.toHaveBeenCalled();
+
+    await user.clear(screen.getByLabelText("Password for this backup"));
+    await user.type(screen.getByLabelText("Password for this backup"), "backup-passphrase");
+    await user.clear(screen.getByLabelText("Type the password again"));
+    await user.type(screen.getByLabelText("Type the password again"), "other-passphrase");
+    await user.click(screen.getByRole("button", { name: "Save backup" }));
+    expect(
+      await screen.findByText("The backup passwords are not the same. Try again."),
+    ).toBeInTheDocument();
     expect(api.exportBackup).not.toHaveBeenCalled();
 
     await user.clear(screen.getByLabelText("Type the password again"));
-    await user.type(screen.getByLabelText("Type the password again"), "backup-pass");
+    await user.type(screen.getByLabelText("Type the password again"), "backup-passphrase");
     chooseBackupDestinationMock.mockResolvedValueOnce("/tmp/althive-backup.json");
     await user.click(screen.getByRole("button", { name: "Save backup" }));
     await waitFor(() =>
       expect(api.exportBackup).toHaveBeenCalledWith(
         "/tmp/althive-backup.json",
-        "backup-pass",
+        "backup-passphrase",
       ),
     );
     expect(await screen.findByText("Backup saved")).toBeInTheDocument();
@@ -734,8 +923,15 @@ describe("settings workspace", () => {
         confirmBeforeLaunch: true,
         reducedMotion: true,
         clientRefreshSeconds: 30,
-        lowEndMode: false,
         multiInstance: false,
+        lowEndMode: false,
+        simpleMode: true,
+        autoLockMinutes: 15,
+        lockOnMinimize: false,
+        checkUpdates: true,
+        skippedUpdateVersion: "",
+        noLoginPlayed: false,
+        lastPlayedGame: null,
       }),
     );
     expect(await screen.findByText("Settings saved")).toBeInTheDocument();
@@ -744,9 +940,7 @@ describe("settings workspace", () => {
     expect(document.documentElement.dataset.reducedMotion).toBe("true");
     expect(document.documentElement.lang).toBe("de");
   });
-});
 
-describe("settings low-end mode", () => {
   it("offers and saves low-end graphics mode on Windows", async () => {
     api.bootstrap.mockResolvedValue(
       readyState({ capabilities: { ...capabilities, platform: "windows" } }),
@@ -762,10 +956,213 @@ describe("settings low-end mode", () => {
       ),
     );
   });
+
+  it("shows the update banner, opens the download, and skips a version", async () => {
+    api.checkForUpdates.mockResolvedValue({
+      currentVersion: "0.13.0",
+      latestVersion: "9.9.9",
+      updateAvailable: true,
+      downloadUrl: "https://example.invalid/get",
+    });
+    const user = userEvent.setup();
+    await renderReady();
+
+    const banner = await screen.findByRole("status");
+    expect(
+      within(banner).getByText("AltHive 9.9.9 is available. You are using 0.13.0."),
+    ).toBeInTheDocument();
+
+    await user.click(within(banner).getByRole("button", { name: "Get the update" }));
+    await waitFor(() =>
+      expect(api.openExternalLink).toHaveBeenCalledWith("https://example.invalid/get"),
+    );
+
+    await user.click(within(banner).getByRole("button", { name: "Skip this version" }));
+    await waitFor(() =>
+      expect(api.updateSettings).toHaveBeenCalledWith(
+        expect.objectContaining({ skippedUpdateVersion: "9.9.9" }),
+      ),
+    );
+    await waitFor(() =>
+      expect(screen.queryByText(/AltHive 9\.9\.9 is available/)).not.toBeInTheDocument(),
+    );
+  });
+});
+
+describe("safety and privacy", () => {
+  it("shows honest safety copy and saves auto-lock settings", async () => {
+    const user = userEvent.setup();
+    await renderReady();
+    await user.click(screen.getByRole("button", { name: "Safety and privacy" }));
+
+    expect(
+      await screen.findByText("AltHive never asks for your Roblox password."),
+    ).toBeInTheDocument();
+    expect(screen.getByText("What stays on this computer")).toBeInTheDocument();
+    expect(screen.getByText("What AltHive sends to Roblox")).toBeInTheDocument();
+    expect(screen.getByText("If you forget your passphrase")).toBeInTheDocument();
+
+    await user.selectOptions(screen.getByRole("combobox", { name: "Auto-lock" }), "5");
+    await waitFor(() =>
+      expect(api.updateSettings).toHaveBeenCalledWith(
+        expect.objectContaining({ autoLockMinutes: 5 }),
+      ),
+    );
+
+    await user.click(screen.getByRole("checkbox", { name: /Lock when I minimize/ }));
+    await waitFor(() =>
+      expect(api.updateSettings).toHaveBeenCalledWith(
+        expect.objectContaining({ lockOnMinimize: true }),
+      ),
+    );
+  });
+
+  it("changes the passphrase from the safety page", async () => {
+    const user = userEvent.setup();
+    await renderReady();
+    await user.click(screen.getByRole("button", { name: "Safety and privacy" }));
+    await screen.findByText("AltHive never asks for your Roblox password.");
+
+    await user.click(screen.getByRole("button", { name: "Change passphrase" }));
+    const dialog = openDialog();
+    await within(dialog).findByRole("heading", { name: "Change passphrase" });
+    await user.type(within(dialog).getByLabelText("Current passphrase"), "old-passphrase-here");
+    await user.type(within(dialog).getByLabelText("New passphrase (optional)"), "new-passphrase-here");
+    await user.type(within(dialog).getByLabelText("Type the new passphrase again"), "other-phrase-here");
+    await user.click(within(dialog).getByRole("button", { name: "Update passphrase" }));
+    expect(
+      await within(dialog).findByText("The passphrases are not the same. Try again."),
+    ).toBeInTheDocument();
+
+    await user.clear(within(dialog).getByLabelText("Type the new passphrase again"));
+    await user.type(within(dialog).getByLabelText("Type the new passphrase again"), "new-passphrase-here");
+    await user.click(within(dialog).getByRole("button", { name: "Update passphrase" }));
+    await waitFor(() =>
+      expect(api.changeVaultPassphrase).toHaveBeenCalledWith(
+        "old-passphrase-here",
+        "new-passphrase-here",
+      ),
+    );
+    expect(await screen.findByText("Passphrase updated")).toBeInTheDocument();
+  });
+
+  it("offers the vault upgrade when encryption settings are older", async () => {
+    api.bootstrap.mockResolvedValue(
+      readyState({
+        capabilities: { ...capabilities, vaultUpgradeAvailable: true },
+      }),
+    );
+    const user = userEvent.setup();
+    await renderReady();
+    await user.click(screen.getByRole("button", { name: "Safety and privacy" }));
+
+    expect(await screen.findByText("Make my vault stronger")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Upgrade my vault" }));
+    const dialog = openDialog();
+    await within(dialog).findByText(
+      "Your vault uses older encryption settings. Upgrading takes a moment and keeps a recovery copy.",
+    );
+    await user.type(within(dialog).getByLabelText("Current passphrase"), "old-passphrase-here");
+    await user.click(within(dialog).getByRole("button", { name: "Update passphrase" }));
+    await waitFor(() =>
+      expect(api.changeVaultPassphrase).toHaveBeenCalledWith("old-passphrase-here", null),
+    );
+  });
+});
+
+describe("home dashboard", () => {
+  it("summarizes accounts, recent games, and quick navigation", async () => {
+    api.getLibrary.mockResolvedValue({ favorites: [], recent: [gameLibA], savedPlaces: [] });
+    const user = userEvent.setup();
+    await renderReady();
+
+    expect(await screen.findByText("Alpha Fixture")).toBeInTheDocument();
+    expect(screen.getByText("Games you played")).toBeInTheDocument();
+    expect(screen.getByText("Hi there!")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Add an account/ }));
+    const addDialog = openDialog();
+    await within(addDialog).findByRole("heading", { name: "Add an account" });
+    await user.click(within(addDialog).getByRole("button", { name: "Close" }));
+
+    await user.click(screen.getByRole("button", { name: "My accounts" }));
+    await screen.findByRole("heading", { level: 1, name: "My accounts" });
+    await user.click(screen.getByRole("button", { name: "Play games" }));
+    await screen.findByRole("heading", { level: 1, name: "Play games" });
+  });
+
+  it("plays the last game again in one click", async () => {
+    api.bootstrap.mockResolvedValue(
+      readyState({
+        settings: {
+          ...defaultSettings,
+          lastPlayedGame: { universeId: 500, placeId: 201, name: "Alpha Fixture", userId: 1001 },
+        },
+      }),
+    );
+    const user = userEvent.setup();
+    await renderReady();
+
+    expect(await screen.findByText("Last played: Alpha Fixture")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Play again" }));
+    await waitFor(() =>
+      expect(api.launchGame).toHaveBeenCalledWith(1001, {
+        kind: "place",
+        placeId: 201,
+        jobId: null,
+      }),
+    );
+    expect(await screen.findByText("Roblox is opening as Main!")).toBeInTheDocument();
+  });
+
+  it("asks to fix the login before playing again with an expired account", async () => {
+    api.listAccounts.mockResolvedValue([expiredAccount]);
+    api.bootstrap.mockResolvedValue(
+      readyState({
+        settings: {
+          ...defaultSettings,
+          lastPlayedGame: { universeId: 500, placeId: 201, name: "Alpha Fixture", userId: 1001 },
+        },
+      }),
+    );
+    const user = userEvent.setup();
+    await renderReady();
+
+    await user.click(screen.getByRole("button", { name: "Fix login to play again" }));
+    const dialog = openDialog();
+    await within(dialog).findByRole("heading", { name: "Update Main's account key" });
+    expect(api.launchGame).not.toHaveBeenCalled();
+  });
+
+  it("opens the shared play sheet from Home", async () => {
+    api.searchGames.mockResolvedValue([gameSummaryA]);
+    const user = userEvent.setup();
+    await renderReady();
+
+    await user.click(screen.getByRole("button", { name: /Play a game/ }));
+    const playDialog = openDialog();
+    await within(playDialog).findByRole("heading", { name: "Choose a game" });
+    await screen.findByText("Alpha Fixture");
+    await user.click(within(playDialog).getByRole("button", { name: "Play Alpha Fixture" }));
+    await within(playDialog).findByRole("heading", { name: "Who is playing?" });
+    await user.click(within(playDialog).getByRole("button", { name: /Main/ }));
+    await within(playDialog).findByText("You are joining Alpha Fixture as Main.");
+    await user.click(within(playDialog).getByRole("button", { name: "Play now" }));
+    await waitFor(() =>
+      expect(api.launchGame).toHaveBeenCalledWith(1001, {
+        kind: "place",
+        placeId: 201,
+        jobId: null,
+      }),
+    );
+  });
 });
 
 describe("diagnostics workspace", () => {
   it("displays capabilities and supports copy and save", async () => {
+    api.bootstrap.mockResolvedValue(
+      readyState({ settings: { ...defaultSettings, simpleMode: false } }),
+    );
     chooseDiagnosticsDestinationMock.mockResolvedValueOnce("/tmp/althive-report.txt");
     const user = userEvent.setup();
     const writeText = vi
@@ -774,8 +1171,8 @@ describe("diagnostics workspace", () => {
     await renderReady();
     await user.click(screen.getByRole("button", { name: "Help and info" }));
 
-    const diagnostics = "AltHive 0.1.0\nPlatform: linux (x86_64)\n";
-    expect(await screen.findByText(/AltHive 0\.1\.0/)).toBeInTheDocument();
+    const diagnostics = "AltHive 0.13.0\nPlatform: linux (x86_64)\n";
+    expect(await screen.findByText(/AltHive 0\.13\.0/)).toBeInTheDocument();
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Copy info" })).toBeEnabled(),
     );
@@ -789,26 +1186,13 @@ describe("diagnostics workspace", () => {
     );
     expect(await screen.findByText("Info saved")).toBeInTheDocument();
   });
-});
 
-describe("dashboard workspace", () => {
-  it("summarizes accounts, recent games, and quick navigation", async () => {
-    api.getLibrary.mockResolvedValue({ favorites: [], recent: [gameLibA], savedPlaces: [] });
+  it("hides the raw report while simple mode is on", async () => {
     const user = userEvent.setup();
     await renderReady();
+    await user.click(screen.getByRole("button", { name: "Help and info" }));
 
-    expect(await screen.findByText("Alpha Fixture")).toBeInTheDocument();
-    expect(screen.getByText("Games you played")).toBeInTheDocument();
-    expect(screen.getByText("Hi there!")).toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: /Add an account/ }));
-    const addDialog = openDialog();
-    await within(addDialog).findByRole("heading", { name: "Add account" });
-    await user.click(within(addDialog).getByRole("button", { name: "Close" }));
-
-    await user.click(screen.getByRole("button", { name: "My accounts" }));
-    await screen.findByRole("heading", { level: 1, name: "My accounts" });
-    await user.click(screen.getByRole("button", { name: "Play games" }));
-    await screen.findByRole("heading", { level: 1, name: "Play games" });
+    expect(await screen.findByText("What works on this computer")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Copy info" })).not.toBeInTheDocument();
   });
 });
