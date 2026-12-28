@@ -49,10 +49,11 @@ jobs:
 
             Windows installer (.exe) and Linux packages (.deb, .AppImage).
 
-            ## What's new in v0.12
+            ## What's new in v0.12.1
 
             - New Windows option: run several Roblox games at once. Turn on "Run several Roblox games at once" in Settings, then play with each account.
-            - AltHive holds the Roblox instance lock while it is open. Close all Roblox windows before turning the option on.
+            - Fix: launching a new account no longer closes or logs out the running Roblox window. AltHive now reserves both Roblox lock names while it is open.
+            - Close all Roblox windows before turning the option on. If Roblox is open, AltHive shows an error until you close it.
             - Your vault, settings, and backups keep working. The account data format and vault encryption did not change.
           releaseDraft: false
           prerelease: false
