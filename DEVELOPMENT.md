@@ -225,6 +225,13 @@ user-ID index; Tailwind source scanning is restricted to `index.html` and
 - **UI fixes:** the in-use account badge and presence text replace "Ready to play"; game icons use the Roblox icon endpoint with a letter fallback; settings panel spacing and side padding were aligned.
 - **Checks on 2026-12-30 (Windows):** `cargo fmt --all` pass, `cargo clippy -p althive-core --all-targets -- -D warnings` pass, `cargo test -p althive-core` 138 passed, `cargo check -p althive` pass, `npm run typecheck` pass, `npm run lint` pass, `npm test -- --run` 73 passed across 6 files, `npm run build` pass. Not exercised on a real desktop in this session: the update pop-ups against a real GitHub release, the What's new dialog after a real install, and the real click rate of the auto clicker.
 
+## Latest pass — readable notes, updates history, and v0.14.0 (2026-12-30)
+
+- **Readable release notes:** `src/releaseNotes.ts` turns GitHub release notes into headings, bullet lists, and paragraphs; `UpdateModals` renders them as amber section labels, spaced bullets, bold lead-ins, and code spans, and both update dialogs are wider.
+- **All updates page:** new "Updates" page below Safety and privacy (`src/views/UpdatesView.tsx`) reads the changelog bundled into the core crate (`update::CHANGELOG`, command `get_changelog`), lists every version with dates and your current version badge, and hides an empty Unreleased section. The bundled changelog (`include_str!`) is compiled into the binary, so the page is not live-reloaded after a changelog edit without a rebuild; nothing else is fetched.
+- **Release:** version bumped to 0.14.0 (`Cargo.toml`, `package.json`, `package-lock.json`, `src-tauri/tauri.conf.json`), and the Unreleased notes moved into `## [0.14.0] - 2026-12-30`.
+- **Checks on 2026-12-30 (Windows):** `npm run typecheck` pass, `npm run lint` pass, `npm test -- --run` 77 passed across 7 files, `npm run build` pass, `cargo fmt --all -- --check` pass, `cargo clippy -p althive-core --all-targets -- -D warnings` pass, `cargo test -p althive-core` 139 passed, `cargo check -p althive` pass. Not viewed in the live window: the Updates page and the reformatted update dialogs.
+
 ## Remaining issues and limitations
 
 1. **Linux runtime still untested:** CI builds the Linux target but no Linux desktop session exists in this environment; Sober/Vinegar launch, `wmctrl` windows, and the webview behavior need a Linux machine.

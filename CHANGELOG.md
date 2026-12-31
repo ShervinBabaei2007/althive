@@ -4,8 +4,11 @@ All notable changes to AltHive are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-30
+
 ### Added
 
+- **All updates page.** A new "Updates" page below Safety and privacy shows every AltHive version and what changed, from the changelog bundled with the app, so it works offline. Your current version is marked.
 - **Guided welcome guide.** A docked bar walks through every page (Home, My accounts, Play games, Open games, Save a copy, Settings, Safety and privacy, Help and info) and switches to that page on Next or Back. Re-open it from the question-mark button next to the bell.
 - **Game icons.** Game results, favorites, recent games, and saved places show the real Roblox game icon, with a letter tile as a fallback.
 - **Presence and disconnect bell.** Account cards show online, in a game, or in Studio. A bell in the top bar lists accounts that went offline while AltHive was open.
@@ -17,6 +20,7 @@ All notable changes to AltHive are listed here. The format follows [Keep a Chang
 
 ### Changed
 
+- The update and "What's new" dialogs now show release notes as headings and bullet lists, with real spacing, instead of raw markdown text.
 - The auto clicker interval now accepts 1 to 5000 milliseconds (previously 20 to 5000), with 1 ms as the default for new installs.
 - Settings panel spacing, the sidebar footer, and the Safety and privacy subtitle were aligned, and the welcome guide uses a stronger amber highlight with a separate "Try this" box.
 - Account cards that are in use show a red "In use" badge and the game being played instead of "Ready to play" and last played.
