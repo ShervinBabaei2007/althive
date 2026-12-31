@@ -3,5 +3,5 @@
   "identifier": "default",
   "description": "Minimal file dialog permissions for the AltHive main window",
   "windows": ["main"],
-  "permissions": ["dialog:allow-open", "dialog:allow-save"]
+  "permissions": ["dialog:allow-open", "dialog:allow-save", "core:event:default"]
 }

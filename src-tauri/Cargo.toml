@@ -17,6 +17,6 @@ tauri-build = { version = "2", features = [] }
 althive-core = { path = "../crates/althive-core" }
 chrono.workspace = true
 serde.workspace = true
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-dialog = "2"
 zeroize.workspace = true
