@@ -39,6 +39,16 @@
       "icons/icon.ico"
     ],
     "shortDescription": "Roblox account manager",
-    "longDescription": "Local-first desktop workspace for managing Roblox accounts, launching supported clients, and monitoring running sessions."
+    "longDescription": "Local-first desktop workspace for managing Roblox accounts, launching supported clients, and monitoring running sessions.",
+    "windows": {
+      "nsis": {
+        "installerHooks": "nsis/hooks.nsh"
+      }
+    },
+    "linux": {
+      "deb": {
+        "postRemoveScript": "linux/post-remove.sh"
+      }
+    }
   }
 }
