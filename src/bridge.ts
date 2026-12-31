@@ -2,23 +2,33 @@ import { invoke } from "@tauri-apps/api/core";
 
 import type {
   AccountInput,
+  ActivityEntry,
+  AutoBackupStatus,
+  AutoClickerStatus,
+  AutoClickerTarget,
   AccountPatch,
   AccountSummary,
   AppSettings,
   BootstrapState,
   CapabilityReport,
   ClientWindow,
+  CreatedVault,
+  ExportedBackupResult,
   GameLibraryData,
   GameSummary,
+  ImportPreview,
   ImportResult,
   LaunchResult,
   LaunchTarget,
   LibraryGame,
   OpenResult,
   PrivateServerTarget,
+  RecoveryStatus,
   RunningClient,
+  SecurityAnswer,
   ServersPage,
   UpdateCheck,
+  UserPresence,
   ValidationBatchResult,
 } from "./types";
 
@@ -66,11 +76,23 @@ async function call<T>(command: string, args?: Record<string, unknown>): Promise
 
 export const bridge = {
   bootstrap: () => call<BootstrapState>("bootstrap"),
-  createVault: (password: string) => call<AccountSummary[]>("create_vault", { password }),
+  createVault: (password: string) => call<CreatedVault>("create_vault", { password }),
   unlockVault: (password: string) => call<AccountSummary[]>("unlock_vault", { password }),
+  recoverVaultFromBackup: (password: string) =>
+    call<AccountSummary[]>("recover_vault_from_backup", { password }),
+  openDataFolder: () => call<void>("open_data_folder"),
   lockVault: () => call<void>("lock_vault"),
   changeVaultPassphrase: (current: string, newPassword: string | null) =>
     call<void>("change_vault_passphrase", { current, newPassword }),
+  getRecoveryStatus: () => call<RecoveryStatus>("get_recovery_status"),
+  regenerateRecoveryCode: (currentPassword: string) =>
+    call<string>("regenerate_recovery_code", { currentPassword }),
+  setSecurityQuestions: (currentPassword: string, answers: SecurityAnswer[]) =>
+    call<void>("set_security_questions", { currentPassword, answers }),
+  resetPassphraseWithAnswers: (answers: SecurityAnswer[], newPassword: string) =>
+    call<AccountSummary[]>("reset_passphrase_with_answers", { answers, newPassword }),
+  resetPassphraseWithRecoveryKey: (recoveryCode: string, newPassword: string) =>
+    call<AccountSummary[]>("reset_passphrase_with_recovery_key", { recoveryCode, newPassword }),
   listAccounts: () => call<AccountSummary[]>("list_accounts"),
 
   addAccount: (input: AccountInput) => call<AccountSummary>("add_account", { input }),
@@ -79,13 +101,35 @@ export const bridge = {
   updateAccountKey: (userId: number, token: string) =>
     call<AccountSummary>("update_account_key", { userId, token }),
   removeAccount: (userId: number) => call<void>("remove_account", { userId }),
+  removeAccounts: (userIds: number[]) => call<void>("remove_accounts", { userIds }),
+  bulkUpdateAccounts: (
+    userIds: number[],
+    group: string | null,
+    addTag: string | null,
+    removeTag: string | null,
+  ) =>
+    call<AccountSummary[]>("bulk_update_accounts", {
+      userIds,
+      group,
+      addTag,
+      removeTag,
+    }),
   validateAccounts: (userIds?: number[]) =>
     call<ValidationBatchResult>("validate_accounts", { userIds: userIds ?? null }),
 
-  importAccounts: (path: string, password: string | null, mode: "merge" | "replace") =>
-    call<ImportResult>("import_accounts", { path, password, mode }),
+  previewImport: (path: string, password: string | null, recoveryCode: string | null) =>
+    call<ImportPreview>("preview_import", { path, password, recoveryCode }),
+  importAccounts: (
+    path: string,
+    password: string | null,
+    recoveryCode: string | null,
+    mode: "merge" | "replace",
+    userIds: number[] | null,
+  ) => call<ImportResult>("import_accounts", { path, password, recoveryCode, mode, userIds }),
   exportBackup: (path: string, password: string) =>
-    call<void>("export_backup", { path, password }),
+    call<ExportedBackupResult>("export_backup", { path, password }),
+  getAutoBackupStatus: () => call<AutoBackupStatus>("get_auto_backup_status"),
+  runAutoBackupNow: () => call<AutoBackupStatus>("run_auto_backup_now"),
 
   searchGames: (query: string) => call<GameSummary[]>("search_games", { query }),
   getServers: (placeId: number, cursor?: string | null) =>
@@ -104,6 +148,8 @@ export const bridge = {
 
   getLibrary: () => call<GameLibraryData>("get_library"),
   toggleFavorite: (game: LibraryGame) => call<boolean>("toggle_favorite", { game }),
+  toggleFavoriteServer: (placeId: number, jobId: string, name: string) =>
+    call<GameLibraryData>("toggle_favorite_server", { placeId, jobId, name }),
   recordRecent: (game: LibraryGame) => call<void>("record_recent", { game }),
   recordLastPlayed: (userId: number, game: LibraryGame | null) =>
     call<void>("record_last_played", { userId, game }),
@@ -120,6 +166,33 @@ export const bridge = {
   checkForUpdates: () => call<UpdateCheck>("check_for_updates"),
   getDiagnosticsText: () => call<string>("get_diagnostics_text"),
   exportDiagnostics: (path: string) => call<void>("export_diagnostics", { path }),
+
+  getActivityLog: () => call<ActivityEntry[]>("get_activity_log"),
+  clearActivityLog: () => call<void>("clear_activity_log"),
+  getAutoClickerStatus: () => call<AutoClickerStatus>("get_autoclicker_status"),
+  setAutoClicker: (
+    enabled: boolean,
+    intervalMs?: number,
+    target?: AutoClickerTarget,
+    pointX?: number,
+    pointY?: number,
+    durationSeconds?: number,
+  ) =>
+    call<AutoClickerStatus>("set_autoclicker", {
+      enabled,
+      intervalMs: intervalMs ?? null,
+      target: target ?? null,
+      pointX: pointX ?? null,
+      pointY: pointY ?? null,
+      durationSeconds: durationSeconds ?? null,
+    }),
+
+  getPresence: (userIds: number[]) => call<UserPresence[]>("get_presence", { userIds }),
+  getAvatarThumbnails: (userIds: number[]) =>
+    call<Record<number, string>>("get_avatar_thumbnails", { userIds }),
+  getGameIcons: (universeIds: number[]) =>
+    call<Record<number, string>>("get_game_icons", { universeIds }),
+  clearAvatarCache: () => call<void>("clear_avatar_cache"),
 };
 
 export type Bridge = typeof bridge;

@@ -17,6 +17,8 @@ export interface AccountSummary {
   alias: string;
   description: string;
   group: string;
+  tags: string[];
+  fields: Record<string, string>;
   valid: boolean;
   health: HealthStatus;
   lastUsedAt: string | null;
@@ -29,12 +31,16 @@ export interface AccountInput {
   alias: string;
   description: string;
   group: string;
+  tags?: string[];
+  fields?: Record<string, string>;
 }
 
 export interface AccountPatch {
-  alias: string;
-  description: string;
-  group: string;
+  alias?: string;
+  description?: string;
+  group?: string;
+  tags?: string[];
+  fields?: Record<string, string>;
 }
 
 export type ThemePreference = "system" | "dark" | "light";
@@ -45,6 +51,44 @@ export interface LastPlayedGame {
   placeId: number;
   name: string;
   userId: number;
+}
+
+/** User-chosen key combos for in-app actions and the global auto clicker toggle. */
+export interface Keybindings {
+  commandPalette: string;
+  searchAccounts: string;
+  lockVault: string;
+  showShortcuts: string;
+  toggleAutoClicker: string;
+}
+
+export interface SecurityAnswer {
+  questionId: string;
+  answer: string;
+}
+
+export interface RecoveryStatus {
+  configured: boolean;
+  questionIds: string[];
+  recoveryKeyConfigured: boolean;
+}
+
+/** New vault contents plus the one-time offline recovery code. */
+export interface CreatedVault {
+  accounts: AccountSummary[];
+  recoveryCode: string;
+}
+
+/** Public Roblox presence for one account. */
+export interface UserPresence {
+  userId: number;
+  presenceType: number;
+  placeId: number | null;
+  rootPlaceId: number | null;
+  gameId: string | null;
+  universeId: number | null;
+  lastLocation: string;
+  lastOnline: string;
 }
 
 export interface AppSettings {
@@ -61,8 +105,53 @@ export interface AppSettings {
   lockOnMinimize: boolean;
   checkUpdates: boolean;
   skippedUpdateVersion: string;
+  lastSeenVersion: string;
   noLoginPlayed: boolean;
   lastPlayedGame: LastPlayedGame | null;
+  accent: string;
+  density: string;
+  textSize: string;
+  highContrast: boolean;
+  autoclickerIntervalMs: number;
+  autoclickerTarget: AutoClickerTarget;
+  /** Percent inside each window for `roblox_windows_point`, pixels for `screen_point`. */
+  autoclickerPointX: number;
+  autoclickerPointY: number;
+  /** Seconds before the clicker stops by itself; 0 means no timer. */
+  autoclickerDurationSeconds: number;
+  shortcuts: Keybindings;
+  clearClipboardAfterSave: boolean;
+  autoBackupEnabled: boolean;
+  autoBackupFolder: string;
+  autoBackupKeep: number;
+  trayEnabled: boolean;
+  startMinimized: boolean;
+}
+
+export type AutoClickerTarget =
+  | "roblox_windows"
+  | "screen_center"
+  | "roblox_windows_point"
+  | "screen_point";
+
+export interface AutoClickerStatus {
+  running: boolean;
+  available: boolean;
+  hotkey: string;
+  hotkeyRegistered: boolean;
+  intervalMs: number;
+  target: AutoClickerTarget;
+  pointX: number;
+  pointY: number;
+  durationSeconds: number;
+  /** Milliseconds left before the auto-stop timer fires; null when no timer is set. */
+  remainingMs: number | null;
+}
+
+export interface ActivityEntry {
+  timestamp: string;
+  kind: string;
+  message: string;
 }
 
 export interface CapabilityReport {
@@ -89,6 +178,7 @@ export interface UpdateCheck {
   latestVersion: string | null;
   updateAvailable: boolean;
   downloadUrl: string | null;
+  releaseNotes: string | null;
 }
 
 /** Result of handing a link to the system (Open in Roblox, external links). */
@@ -149,10 +239,50 @@ export interface SavedPlace {
   icon: string | null;
 }
 
+export interface FavoriteServer {
+  placeId: number;
+  jobId: string;
+  name: string;
+}
+
+export interface LastServer {
+  userId: number;
+  placeId: number;
+  jobId: string;
+  name: string;
+}
+
 export interface GameLibraryData {
   favorites: LibraryGame[];
   recent: LibraryGame[];
   savedPlaces: SavedPlace[];
+  favoriteServers: FavoriteServer[];
+  lastServers: LastServer[];
+}
+
+export interface ImportPreviewAccount {
+  userId: number;
+  username: string;
+  displayName: string;
+  alias: string;
+  group: string;
+  exists: boolean;
+}
+
+export interface ImportPreview {
+  accounts: ImportPreviewAccount[];
+  skipped: number;
+}
+
+export interface ExportedBackupResult {
+  recoveryCode: string;
+}
+
+export interface AutoBackupStatus {
+  folder: string;
+  lastBackupAt: string | null;
+  lastFile: string | null;
+  count: number;
 }
 
 export type LaunchTarget =
@@ -193,4 +323,6 @@ export interface ImportResult {
 export interface LaunchResult {
   pid: number;
   account: AccountSummary;
+  /** Set when Roblox started but low-end graphics flags could not be applied. */
+  warning?: string | null;
 }

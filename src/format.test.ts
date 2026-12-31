@@ -23,6 +23,8 @@ const account: AccountSummary = {
   lastUsedAt: null,
   lastValidatedAt: null,
   stale: false,
+  tags: [],
+  fields: {},
 };
 
 describe("format helpers", () => {

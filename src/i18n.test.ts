@@ -3,10 +3,10 @@ import { describe, expect, it } from "vitest";
 import { BridgeError } from "./bridge";
 import {
   describeError,
-  germanTranslations,
   normalizeLanguage,
   translate,
   translationKeys,
+  translations,
 } from "./i18n";
 
 function placeholders(template: string): string[] {
@@ -14,18 +14,21 @@ function placeholders(template: string): string[] {
 }
 
 describe("i18n", () => {
-  it("keeps English and German dictionaries in sync", () => {
-    const germanKeys = Object.keys(germanTranslations).sort();
-    expect(germanKeys).toEqual([...translationKeys].sort());
-    for (const key of translationKeys) {
-      expect(germanTranslations[key].trim().length).toBeGreaterThan(0);
+  it("keeps every language dictionary in sync", () => {
+    for (const dictionary of Object.values(translations)) {
+      expect(Object.keys(dictionary).sort()).toEqual([...translationKeys].sort());
+      for (const key of translationKeys) {
+        expect(dictionary[key].trim().length).toBeGreaterThan(0);
+      }
     }
   });
 
   it("keeps interpolation placeholders identical across languages", () => {
-    for (const key of translationKeys) {
-      const english = translate("en", key);
-      expect(placeholders(germanTranslations[key])).toEqual(placeholders(english));
+    for (const dictionary of Object.values(translations)) {
+      for (const key of translationKeys) {
+        const english = translate("en", key);
+        expect(placeholders(dictionary[key])).toEqual(placeholders(english));
+      }
     }
   });
 
@@ -39,10 +42,13 @@ describe("i18n", () => {
     );
   });
 
-  it("normalizes unknown languages to English", () => {
+  it("normalizes supported languages and unknown ones to English", () => {
     expect(normalizeLanguage("de")).toBe("de");
     expect(normalizeLanguage("en")).toBe("en");
-    expect(normalizeLanguage("fr")).toBe("en");
+    expect(normalizeLanguage("es")).toBe("es");
+    expect(normalizeLanguage("pt")).toBe("pt");
+    expect(normalizeLanguage("fr")).toBe("fr");
+    expect(normalizeLanguage("xx")).toBe("en");
   });
 
   it("maps known backend error codes to localized messages", () => {
@@ -59,5 +65,31 @@ describe("i18n", () => {
       "friendly detail",
     );
     expect(describeError("not an error", t)).toBe("Something went wrong. Try again.");
+  });
+});
+
+describe("unsupported errors", () => {
+  const t = (key: Parameters<typeof translate>[1], params?: Record<string, string | number>) =>
+    translate("en", key, params);
+
+  it("explains the real reason with a next step", () => {
+    const multi = describeError(
+      new BridgeError("UNSUPPORTED", "Multiple Roblox instances are only supported on Windows"),
+      t,
+    );
+    expect(multi).toContain("only works on Windows");
+    expect(multi).toContain("Turn off");
+    expect(
+      describeError(new BridgeError("UNSUPPORTED", "Window management requires wmctrl to be installed"), t),
+    ).toContain("wmctrl");
+    expect(
+      describeError(new BridgeError("UNSUPPORTED", "The auto clicker is only supported on Windows"), t),
+    ).toContain("only works on Windows");
+    expect(describeError(new BridgeError("UNSUPPORTED", "Some other reason"), t)).toBe(
+      "Some other reason",
+    );
+    expect(describeError(new BridgeError("UNSUPPORTED", ""), t)).toBe(
+      "This does not work on this computer yet.",
+    );
   });
 });
