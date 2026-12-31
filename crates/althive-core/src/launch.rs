@@ -253,6 +253,31 @@ pub fn launch_uri(runner: &DetectedRunner, uri: &str) -> Result<u32, CoreError> 
     spawn_for_runner(runner, uri)
 }
 
+/// Opens a local folder in the system file manager.
+pub fn open_folder(path: &Path) -> Result<(), CoreError> {
+    if !path.is_dir() {
+        return Err(CoreError::NotFound(
+            "The AltHive data folder was not found".into(),
+        ));
+    }
+    #[cfg(target_os = "windows")]
+    let mut command = Command::new("explorer");
+    #[cfg(target_os = "macos")]
+    let mut command = Command::new("open");
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let mut command = Command::new("xdg-open");
+    command
+        .arg(path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|_| {
+            CoreError::Unsupported("Could not open the file folder on this computer".into())
+        })?;
+    Ok(())
+}
+
 /// Hands an `roblox://` or `https://` link to the system and returns the spawned PID.
 ///
 /// Used by the no-login "Open in Roblox" path and by update download links.

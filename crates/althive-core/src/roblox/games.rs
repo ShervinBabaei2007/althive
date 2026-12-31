@@ -59,6 +59,21 @@ pub struct UserPresence {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct AvatarThumbnail {
+    pub user_id: i64,
+    pub image_url: String,
+}
+
+/// Public game icon image URL for one universe.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GameIcon {
+    pub universe_id: i64,
+    pub image_url: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PrivateServerTarget {
     pub place_id: i64,
     pub link_code: String,
@@ -296,6 +311,7 @@ impl RobloxClient {
     }
 
     /// Fetches presence for accounts in bounded batches.
+    /// Roblox requires a signed-in session for this call; without one it returns 401.
     pub async fn get_presence(
         &self,
         user_ids: &[i64],
@@ -311,14 +327,28 @@ impl RobloxClient {
         let url = format!("{}/v1/presence/users", self.endpoints.presence);
         let mut presence = Vec::with_capacity(user_ids.len());
         for chunk in user_ids.chunks(PRESENCE_BATCH_SIZE) {
-            let mut headers = cookie_headers(token)?;
-            headers.push(("Content-Type", "application/json".to_string()));
             let body = serde_json::json!({ "userIds": chunk })
                 .to_string()
                 .into_bytes();
-            let response = self
-                .send_checked(Method::POST, &url, &headers, Some(body))
-                .await?;
+            let response = match token {
+                Some(token) => {
+                    let token = Zeroizing::new(validation::normalize_security_token(token)?);
+                    self.send_authenticated(
+                        Method::POST,
+                        &url,
+                        token.as_str(),
+                        "https://www.roblox.com/",
+                        &[("Content-Type", "application/json".to_string())],
+                        Some(body),
+                    )
+                    .await?
+                }
+                None => {
+                    let headers = cookie_headers(None)?;
+                    self.send_checked(Method::POST, &url, &headers, Some(body))
+                        .await?
+                }
+            };
             let payload: Value = read_json(response).await?;
             let Some(items) = payload.get("userPresences").and_then(Value::as_array) else {
                 continue;
@@ -342,6 +372,140 @@ impl RobloxClient {
             }
         }
         Ok(presence)
+    }
+
+    /// Fetches public avatar headshot image URLs for saved user IDs in bounded batches.
+    pub async fn get_avatar_headshots(
+        &self,
+        user_ids: &[i64],
+    ) -> Result<Vec<AvatarThumbnail>, CoreError> {
+        if user_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        for user_id in user_ids {
+            validation::validate_user_id(*user_id)?;
+        }
+        let mut thumbnails = Vec::with_capacity(user_ids.len());
+        for chunk in user_ids.chunks(PRESENCE_BATCH_SIZE) {
+            let ids = chunk
+                .iter()
+                .map(i64::to_string)
+                .collect::<Vec<_>>()
+                .join(",");
+            let url = format!(
+                "{}/v1/users/avatar-headshot?userIds={ids}&size=150x150&format=Png&isCircular=true",
+                self.endpoints.thumbnails
+            );
+            let response = self.send_checked(Method::GET, &url, &[], None).await?;
+            let body: Value = read_json(response).await?;
+            let Some(items) = body.get("data").and_then(Value::as_array) else {
+                continue;
+            };
+            for item in items {
+                let Some(user_id) = i64_field(item, &["targetId"]).filter(|id| *id > 0) else {
+                    continue;
+                };
+                if item.get("state").and_then(Value::as_str) != Some("Completed") {
+                    continue;
+                }
+                let Some(image_url) = item
+                    .get("imageUrl")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|url| is_allowed_thumbnail_url(url, &self.endpoints.thumbnails))
+                else {
+                    continue;
+                };
+                thumbnails.push(AvatarThumbnail {
+                    user_id,
+                    image_url: image_url.to_string(),
+                });
+            }
+        }
+        Ok(thumbnails)
+    }
+
+    /// Fetches public game icon image URLs for saved universe IDs in bounded batches.
+    pub async fn get_game_icons(&self, universe_ids: &[i64]) -> Result<Vec<GameIcon>, CoreError> {
+        if universe_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        for universe_id in universe_ids {
+            if *universe_id <= 0 {
+                return Err(CoreError::InvalidInput("The game ID is not valid".into()));
+            }
+        }
+        let mut icons = Vec::with_capacity(universe_ids.len());
+        for chunk in universe_ids.chunks(PRESENCE_BATCH_SIZE) {
+            let ids = chunk
+                .iter()
+                .map(i64::to_string)
+                .collect::<Vec<_>>()
+                .join(",");
+            let url = format!(
+                "{}/v1/games/icons?universeIds={ids}&returnPolicy=PlaceHolder&size={ICON_SIZE}&format=Png&isCircular=false",
+                self.endpoints.thumbnails
+            );
+            let response = self.send_checked(Method::GET, &url, &[], None).await?;
+            let body: Value = read_json(response).await?;
+            let Some(items) = body.get("data").and_then(Value::as_array) else {
+                continue;
+            };
+            for item in items {
+                let Some(universe_id) = i64_field(item, &["targetId"]).filter(|id| *id > 0) else {
+                    continue;
+                };
+                if item.get("state").and_then(Value::as_str) != Some("Completed") {
+                    continue;
+                }
+                let Some(image_url) = item
+                    .get("imageUrl")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|url| is_allowed_thumbnail_url(url, &self.endpoints.thumbnails))
+                else {
+                    continue;
+                };
+                icons.push(GameIcon {
+                    universe_id,
+                    image_url: image_url.to_string(),
+                });
+            }
+        }
+        Ok(icons)
+    }
+
+    /// Downloads one public thumbnail image after the host allowlist and type checks.
+    pub async fn fetch_thumbnail_image(
+        &self,
+        image_url: &str,
+    ) -> Result<Option<(String, Vec<u8>)>, CoreError> {
+        if !is_allowed_thumbnail_url(image_url, &self.endpoints.thumbnails) {
+            return Ok(None);
+        }
+        let response = self.send_checked(Method::GET, image_url, &[], None).await?;
+        let mime = response
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .map(|value| {
+                value
+                    .split(';')
+                    .next()
+                    .unwrap_or("")
+                    .trim()
+                    .to_ascii_lowercase()
+            });
+        let mime = match mime.as_deref() {
+            Some("image/png") => "image/png",
+            Some("image/jpeg") => "image/jpeg",
+            _ => return Ok(None),
+        };
+        let bytes = read_bytes_limited(response, MAX_ICON_BYTES).await?;
+        if bytes.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some((mime.to_string(), bytes)))
     }
 
     /// Resolves a Roblox private server share link or code into a launch target.
@@ -786,6 +950,113 @@ mod tests {
         assert!(client.get_presence(&[], None).await.unwrap().is_empty());
         assert!(matches!(
             client.get_presence(&[0], None).await,
+            Err(CoreError::InvalidInput(_))
+        ));
+    }
+
+    #[tokio::test]
+    async fn presence_sends_cookie_and_csrf_token_when_signed_in() {
+        let server = MockServer::start(|request| {
+            let has_cookie = request
+                .headers
+                .get("cookie")
+                .map(|value| value == ".ROBLOSECURITY=synthetic-token-abc")
+                .unwrap_or(false);
+            let has_csrf = request
+                .headers
+                .get("x-csrf-token")
+                .map(|value| value == "csrf-token")
+                .unwrap_or(false);
+            if has_cookie && has_csrf {
+                MockResponse::json(r#"{"userPresences":[{"userId": 1, "userPresenceType": 1}]}"#)
+            } else {
+                MockResponse::empty(403).with_header("x-csrf-token", "csrf-token")
+            }
+        })
+        .await;
+        let client = client_for(&server);
+        let presence = client
+            .get_presence(&[1], Some("synthetic-token-abc"))
+            .await
+            .unwrap();
+        assert_eq!(presence.len(), 1);
+        assert_eq!(presence[0].presence_type, 1);
+        assert_eq!(server.requests().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn avatar_headshots_are_fetched_and_downloaded() {
+        let server = MockServer::start(|request| {
+            if request.path.starts_with("/v1/users/avatar-headshot?userIds=1,2&") {
+                let host = request.headers.get("host").cloned().unwrap_or_default();
+                return MockResponse::json(format!(
+                    r#"{{"data":[
+                        {{"targetId": 1, "state": "Completed", "imageUrl": "http://{host}/head1.png"}},
+                        {{"targetId": 2, "state": "Pending", "imageUrl": "http://{host}/head2.png"}},
+                        {{"targetId": 3, "state": "Completed", "imageUrl": "https://evil.example/x.png"}}
+                    ]}}"#
+                ));
+            }
+            match request.path.as_str() {
+                "/head1.png" => MockResponse {
+                    status: 200,
+                    headers: vec![("Content-Type".into(), "image/png".into())],
+                    body: "PNGDATA".into(),
+                },
+                _ => MockResponse::empty(404),
+            }
+        })
+        .await;
+        let client = client_for(&server);
+        let shots = client.get_avatar_headshots(&[1, 2]).await.unwrap();
+        assert_eq!(shots.len(), 1);
+        assert_eq!(shots[0].user_id, 1);
+        let (mime, bytes) = client
+            .fetch_thumbnail_image(&shots[0].image_url)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(mime, "image/png");
+        assert_eq!(bytes, b"PNGDATA");
+        assert!(client
+            .fetch_thumbnail_image("https://evil.example/x.png")
+            .await
+            .unwrap()
+            .is_none());
+        assert!(client.get_avatar_headshots(&[]).await.unwrap().is_empty());
+        assert!(matches!(
+            client.get_avatar_headshots(&[0]).await,
+            Err(CoreError::InvalidInput(_))
+        ));
+    }
+
+    #[tokio::test]
+    async fn game_icons_are_fetched_and_untrusted_ones_dropped() {
+        let server = MockServer::start(|request| {
+            if request
+                .path
+                .starts_with("/v1/games/icons?universeIds=10,20&")
+            {
+                let host = request.headers.get("host").cloned().unwrap_or_default();
+                return MockResponse::json(format!(
+                    r#"{{"data":[
+                        {{"targetId": 10, "state": "Completed", "imageUrl": "http://{host}/icon10.png"}},
+                        {{"targetId": 20, "state": "Pending", "imageUrl": "http://{host}/icon20.png"}},
+                        {{"targetId": 30, "state": "Completed", "imageUrl": "https://evil.example/x.png"}}
+                    ]}}"#
+                ));
+            }
+            MockResponse::empty(404)
+        })
+        .await;
+        let client = client_for(&server);
+        let icons = client.get_game_icons(&[10, 20]).await.unwrap();
+        assert_eq!(icons.len(), 1);
+        assert_eq!(icons[0].universe_id, 10);
+        assert!(icons[0].image_url.ends_with("/icon10.png"));
+        assert!(client.get_game_icons(&[]).await.unwrap().is_empty());
+        assert!(matches!(
+            client.get_game_icons(&[0]).await,
             Err(CoreError::InvalidInput(_))
         ));
     }

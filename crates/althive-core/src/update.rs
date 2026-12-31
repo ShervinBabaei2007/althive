@@ -13,12 +13,17 @@ pub const GITHUB_LATEST_RELEASE_URL: &str =
 
 pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// Longest release summary shown in the update dialogs.
+pub const MAX_RELEASE_NOTES_CHARS: usize = 4_000;
+
 /// The newest published release, reduced to what the UI needs.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LatestRelease {
     pub version: String,
     pub download_url: String,
+    /// Release summary from the GitHub release body; empty when none was written.
+    pub release_notes: String,
 }
 
 /// Result of an update check, safe to show and to log.
@@ -29,6 +34,7 @@ pub struct UpdateCheck {
     pub latest_version: Option<String>,
     pub update_available: bool,
     pub download_url: Option<String>,
+    pub release_notes: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -37,6 +43,19 @@ struct GitHubRelease {
     tag_name: String,
     #[serde(rename = "html_url", default)]
     html_url: String,
+    #[serde(default)]
+    body: String,
+}
+
+/// Cleans untrusted release notes and caps their length for the UI.
+pub fn sanitize_release_notes(raw: &str) -> String {
+    let cleaned: String = raw
+        .replace("\r\n", "\n")
+        .chars()
+        .filter(|character| *character == '\n' || *character == '\t' || !character.is_control())
+        .take(MAX_RELEASE_NOTES_CHARS)
+        .collect();
+    cleaned.trim().to_string()
 }
 
 /// Parses `v1.2.3` / `1.2.3` into comparable numeric parts.
@@ -79,6 +98,7 @@ pub async fn fetch_latest_release(
     Ok(Some(LatestRelease {
         version,
         download_url: release.html_url.trim().to_string(),
+        release_notes: sanitize_release_notes(&release.body),
     }))
 }
 
@@ -98,6 +118,7 @@ pub fn build_update_check(latest: Option<LatestRelease>) -> UpdateCheck {
                 latest_version: Some(release.version),
                 update_available: newer,
                 download_url: Some(release.download_url),
+                release_notes: (!release.release_notes.is_empty()).then_some(release.release_notes),
             }
         }
         None => UpdateCheck {
@@ -105,6 +126,7 @@ pub fn build_update_check(latest: Option<LatestRelease>) -> UpdateCheck {
             latest_version: None,
             update_available: false,
             download_url: None,
+            release_notes: None,
         },
     }
 }
@@ -146,25 +168,31 @@ mod tests {
         let newer = build_update_check(Some(LatestRelease {
             version: "v0.14.0".into(),
             download_url: "https://example.com/release".into(),
+            release_notes: "- Faster clicking".into(),
         }));
         assert!(newer.update_available);
         assert_eq!(newer.latest_version.as_deref(), Some("v0.14.0"));
+        assert_eq!(newer.release_notes.as_deref(), Some("- Faster clicking"));
 
         let same = build_update_check(Some(LatestRelease {
             version: format!("v{CURRENT_VERSION}"),
             download_url: String::new(),
+            release_notes: String::new(),
         }));
         assert!(!same.update_available);
+        assert_eq!(same.release_notes, None);
 
         let older = build_update_check(Some(LatestRelease {
             version: "v0.1.0".into(),
             download_url: String::new(),
+            release_notes: String::new(),
         }));
         assert!(!older.update_available);
 
         let none = build_update_check(None);
         assert!(!none.update_available);
         assert_eq!(none.latest_version, None);
+        assert_eq!(none.release_notes, None);
     }
 
     #[test]
@@ -172,8 +200,23 @@ mod tests {
         let check = build_update_check(Some(LatestRelease {
             version: "nightly".into(),
             download_url: String::new(),
+            release_notes: String::new(),
         }));
         assert!(!check.update_available);
+    }
+
+    #[test]
+    fn release_notes_are_cleaned_and_capped() {
+        assert_eq!(
+            sanitize_release_notes("  - One\r\n- Two\u{0007} \n"),
+            "- One\n- Two"
+        );
+        assert_eq!(sanitize_release_notes("\r\n \t"), "");
+        let long = "a".repeat(MAX_RELEASE_NOTES_CHARS + 50);
+        assert_eq!(
+            sanitize_release_notes(&long).chars().count(),
+            MAX_RELEASE_NOTES_CHARS
+        );
     }
 
     fn client_for() -> reqwest::Client {
@@ -187,7 +230,7 @@ mod tests {
     async fn fetches_latest_release_from_the_service() {
         let server = MockServer::start(|_| {
             MockResponse::json(
-                r#"{"tag_name": "v0.14.0", "html_url": "https://github.com/example/repo/releases/tag/v0.14.0"}"#,
+                "{\"tag_name\": \"v0.14.0\", \"html_url\": \"https://github.com/example/repo/releases/tag/v0.14.0\", \"body\": \"## Changes\\r\\n- Faster clicking\\r\\n\"}",
             )
         })
         .await;
@@ -197,6 +240,7 @@ mod tests {
             .expect("release");
         assert_eq!(release.version, "v0.14.0");
         assert!(release.download_url.starts_with("https://github.com/"));
+        assert_eq!(release.release_notes, "## Changes\n- Faster clicking");
     }
 
     #[tokio::test]

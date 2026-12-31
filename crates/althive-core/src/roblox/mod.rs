@@ -13,7 +13,8 @@ use crate::error::CoreError;
 
 pub use auth::AuthenticatedUser;
 pub use games::{
-    GameSummary, PlaceDetails, PrivateServerTarget, ServerInfo, ServersPage, UserPresence,
+    AvatarThumbnail, GameIcon, GameSummary, PlaceDetails, PrivateServerTarget, ServerInfo,
+    ServersPage, UserPresence,
 };
 
 pub const DEFAULT_USER_AGENT: &str = concat!("AltHive/", env!("CARGO_PKG_VERSION"));

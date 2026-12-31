@@ -15,13 +15,57 @@ pub struct DecodedImport {
     pub skipped: usize,
 }
 
+/// Backup bytes plus the one-time recovery code that can also open them.
+pub struct ExportedBackup {
+    pub bytes: Vec<u8>,
+    pub recovery_code: String,
+}
+
 /// Serializes accounts into a password-encrypted AltHive backup envelope.
 pub fn export_backup(accounts: &[Account], password: &str) -> Result<Vec<u8>, CoreError> {
     vault::encrypt_accounts_with_password(accounts, password, KdfConfig::default())
 }
 
+/// Exports a v2 backup with a passphrase slot and a recovery-code slot.
+pub fn export_backup_with_recovery(
+    accounts: &[Account],
+    password: &str,
+) -> Result<ExportedBackup, CoreError> {
+    let (bytes, recovery_code) =
+        vault::encrypt_accounts_with_recovery(accounts, password, KdfConfig::default())?;
+    Ok(ExportedBackup {
+        bytes,
+        recovery_code,
+    })
+}
+
+/// Opens an AltHive backup with its recovery code instead of the passphrase.
+pub fn decode_import_with_recovery(
+    data: &[u8],
+    recovery_code: &str,
+) -> Result<DecodedImport, CoreError> {
+    if data.is_empty() {
+        return Err(CoreError::InvalidInput("The backup file is empty".into()));
+    }
+    if data.starts_with(LEGACY_RAM_HEADER_PREFIX) {
+        return Err(CoreError::LegacyEncryptedUnsupported);
+    }
+    if !vault::is_envelope_candidate(data) {
+        return Err(CoreError::Parse(
+            "The selected file is not an encrypted AltHive backup".into(),
+        ));
+    }
+    let accounts = vault::decrypt_accounts_with_recovery_code(data, recovery_code)?;
+    Ok(DecodedImport {
+        accounts,
+        skipped: 0,
+    })
+}
+
 /// Decodes an AltHive encrypted backup, legacy plaintext `AccountData.json`, or plaintext account object.
 pub fn decode_import(data: &[u8], password: Option<&str>) -> Result<DecodedImport, CoreError> {
+    // Windows editors often add a UTF-8 byte order mark to exported JSON files.
+    let data = data.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(data);
     if data.is_empty() {
         return Err(CoreError::InvalidInput("The backup file is empty".into()));
     }
@@ -242,6 +286,33 @@ mod tests {
     }
 
     #[test]
+    fn recovery_code_opens_an_exported_backup() {
+        let accounts = vec![synthetic_account(10, "Alice", "synthetic-token-alice")];
+        let (bytes, code) =
+            vault::encrypt_accounts_with_recovery(&accounts, "backup-password-1", cheap_kdf())
+                .unwrap();
+        assert!(matches!(
+            decode_import(&bytes, None),
+            Err(CoreError::BackupPasswordRequired)
+        ));
+        let by_password = decode_import(&bytes, Some("backup-password-1")).unwrap();
+        assert_eq!(by_password.accounts.len(), 1);
+        let by_recovery = decode_import_with_recovery(&bytes, &code).unwrap();
+        assert_eq!(
+            by_recovery.accounts[0].security_token,
+            "synthetic-token-alice"
+        );
+        assert!(
+            decode_import_with_recovery(&bytes, "AAAA-BBBB-CCCC-DDDD-EEEE-FFFF-GGGG-HHHH").is_err()
+        );
+        assert!(decode_import_with_recovery(b"[{}]", &code).is_err());
+
+        let exported = export_backup_with_recovery(&accounts, "backup-password-1").unwrap();
+        assert!(decode_import_with_recovery(&exported.bytes, &exported.recovery_code).is_ok());
+        assert!(decode_import(&exported.bytes, Some("backup-password-1")).is_ok());
+    }
+
+    #[test]
     fn legacy_encrypted_file_is_reported_as_unsupported() {
         let mut bytes =
             b"Roblox Account Manager created by ic3w0lf22 @ github.com .......".to_vec();
@@ -290,5 +361,16 @@ mod tests {
         assert_eq!(account.group, "Default");
         assert!(!account.valid);
         assert_eq!(account.health(), crate::HealthStatus::Expired);
+    }
+
+    #[test]
+    fn legacy_file_with_utf8_bom_is_accepted() {
+        let mut bytes = vec![0xEF, 0xBB, 0xBF];
+        bytes.extend_from_slice(
+            br#"[{"UserID": 88, "SecurityToken": "synthetic-token-88", "Username": "BomUser"}]"#,
+        );
+        let decoded = decode_import(&bytes, None).unwrap();
+        assert_eq!(decoded.accounts.len(), 1);
+        assert_eq!(decoded.accounts[0].user_id, 88);
     }
 }

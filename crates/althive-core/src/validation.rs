@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use rand::rngs::OsRng;
 use rand::Rng;
 
@@ -18,6 +20,11 @@ pub const MAX_JOB_ID_LEN: usize = 128;
 pub const MAX_PRIVATE_CODE_LEN: usize = 512;
 pub const MAX_SEARCH_QUERY_CHARS: usize = 100;
 pub const MAX_RUNNER_COMMAND_CHARS: usize = 512;
+pub const MAX_TAGS: usize = 8;
+pub const MAX_TAG_CHARS: usize = 24;
+pub const MAX_CUSTOM_FIELDS: usize = 12;
+pub const MAX_CUSTOM_FIELD_KEY_CHARS: usize = 40;
+pub const MAX_CUSTOM_FIELD_VALUE_CHARS: usize = 500;
 
 /// Small local blocklist of common passwords; the passphrase never leaves the computer.
 const COMMON_PASSWORDS: &[&str] = &[
@@ -171,6 +178,95 @@ pub fn normalize_group_name(raw: &str) -> Result<String, CoreError> {
         ));
     }
     Ok(group.to_string())
+}
+
+/// Normalizes optional account tags: trimmed, unique, short, and printable.
+pub fn normalize_tags(raw: &[String]) -> Result<Vec<String>, CoreError> {
+    let mut tags: Vec<String> = Vec::new();
+    for value in raw {
+        let cleaned: String = value
+            .trim()
+            .trim_start_matches('#')
+            .trim()
+            .chars()
+            .filter(|character| !character.is_control())
+            .collect();
+        if cleaned.is_empty() {
+            continue;
+        }
+        if cleaned.chars().count() > MAX_TAG_CHARS {
+            return Err(CoreError::InvalidInput(format!(
+                "Tags must be at most {MAX_TAG_CHARS} characters"
+            )));
+        }
+        if cleaned.contains(',') {
+            return Err(CoreError::InvalidInput("Tags cannot contain commas".into()));
+        }
+        if tags
+            .iter()
+            .any(|existing| existing.eq_ignore_ascii_case(&cleaned))
+        {
+            continue;
+        }
+        if tags.len() >= MAX_TAGS {
+            return Err(CoreError::InvalidInput(format!(
+                "An account can have at most {MAX_TAGS} tags"
+            )));
+        }
+        tags.push(cleaned);
+    }
+    Ok(tags)
+}
+
+/// Rejects secret-like content in custom fields so account keys are not pasted there by mistake.
+pub fn validate_custom_fields(fields: &BTreeMap<String, String>) -> Result<(), CoreError> {
+    if fields.len() > MAX_CUSTOM_FIELDS {
+        return Err(CoreError::InvalidInput(format!(
+            "An account can have at most {MAX_CUSTOM_FIELDS} custom fields"
+        )));
+    }
+    for (key, value) in fields {
+        let trimmed_key = key.trim();
+        if trimmed_key.is_empty() {
+            return Err(CoreError::InvalidInput(
+                "Custom field names cannot be empty".into(),
+            ));
+        }
+        if trimmed_key.chars().count() > MAX_CUSTOM_FIELD_KEY_CHARS {
+            return Err(CoreError::InvalidInput(format!(
+                "Custom field names must be at most {MAX_CUSTOM_FIELD_KEY_CHARS} characters"
+            )));
+        }
+        if key.chars().any(char::is_control) {
+            return Err(CoreError::InvalidInput(
+                "Custom field names cannot contain control characters".into(),
+            ));
+        }
+        if value.chars().count() > MAX_CUSTOM_FIELD_VALUE_CHARS {
+            return Err(CoreError::InvalidInput(format!(
+                "Custom field values must be at most {MAX_CUSTOM_FIELD_VALUE_CHARS} characters"
+            )));
+        }
+        if value
+            .chars()
+            .any(|character| character.is_control() && !matches!(character, '\n' | '\r' | '\t'))
+        {
+            return Err(CoreError::InvalidInput(
+                "Custom field values contain unsupported characters".into(),
+            ));
+        }
+        let upper = value.to_uppercase();
+        if upper.contains("ROBLOSECURITY")
+            || upper.contains("_|WARNING")
+            || upper.contains("SECURITYTOKEN")
+            || upper.contains("COOKIE=")
+        {
+            return Err(CoreError::InvalidInput(
+                "Do not store account keys or passwords in custom fields".into(),
+            ));
+        }
+    }
+    Ok(())
 }
 
 pub fn validate_browser_tracker_id(value: &str) -> Result<(), CoreError> {
@@ -377,5 +473,38 @@ mod tests {
     fn password_policy_keeps_maximum_length() {
         assert!(validate_password(&"x".repeat(256)).is_ok());
         assert!(validate_password(&"x".repeat(257)).is_err());
+    }
+
+    #[test]
+    fn tags_are_trimmed_deduplicated_and_bounded() {
+        let tags = normalize_tags(&[
+            "  Main ".into(),
+            "#main".into(),
+            "Trade".into(),
+            "#".into(),
+            "".into(),
+        ])
+        .unwrap();
+        assert_eq!(tags, vec!["Main".to_string(), "Trade".to_string()]);
+        assert!(normalize_tags(&["x".repeat(MAX_TAG_CHARS + 1)]).is_err());
+        assert!(normalize_tags(&["a,b".into()]).is_err());
+        let too_many: Vec<String> = (0..MAX_TAGS + 1).map(|index| format!("t{index}")).collect();
+        assert!(normalize_tags(&too_many).is_err());
+    }
+
+    #[test]
+    fn custom_fields_reject_secret_like_values() {
+        let mut fields = BTreeMap::new();
+        fields.insert("Recovery email label".into(), "Backup mailbox".into());
+        assert!(validate_custom_fields(&fields).is_ok());
+
+        fields.insert("Note".into(), ".ROBLOSECURITY=synthetic-value".into());
+        assert!(validate_custom_fields(&fields).is_err());
+
+        let mut too_many = BTreeMap::new();
+        for index in 0..=MAX_CUSTOM_FIELDS {
+            too_many.insert(format!("Field {index}"), "value".into());
+        }
+        assert!(validate_custom_fields(&too_many).is_err());
     }
 }

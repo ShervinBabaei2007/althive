@@ -114,6 +114,8 @@ pub struct Account {
         deserialize_with = "legacy_fields"
     )]
     pub fields: BTreeMap<String, String>,
+    #[serde(alias = "Tags", alias = "tags", default)]
+    pub tags: Vec<String>,
 }
 
 impl fmt::Debug for Account {
@@ -131,6 +133,7 @@ impl fmt::Debug for Account {
             .field("last_validated_at", &self.last_validated_at)
             .field("created_at", &self.created_at)
             .field("fields", &self.fields)
+            .field("tags", &self.tags)
             .finish()
     }
 }
@@ -156,6 +159,7 @@ impl Account {
             created_at: Some(Utc::now()),
             browser_tracker_id: String::new(),
             fields: BTreeMap::new(),
+            tags: Vec::new(),
         };
         Ok(account)
     }
@@ -169,18 +173,8 @@ impl Account {
         self.alias = validation::normalize_alias(&self.alias)?;
         self.description = validation::normalize_description(&self.description)?;
         self.group = validation::normalize_group_name(&self.group)?;
-        for (key, value) in &self.fields {
-            if key.chars().count() > 64 || key.chars().any(char::is_control) {
-                return Err(CoreError::InvalidInput(
-                    "Account field names must be short and printable".into(),
-                ));
-            }
-            if value.chars().count() > 4_000 {
-                return Err(CoreError::InvalidInput(
-                    "Account field values are too long".into(),
-                ));
-            }
-        }
+        validation::validate_custom_fields(&self.fields)?;
+        self.tags = validation::normalize_tags(&self.tags)?;
         validation::validate_browser_tracker_id(&self.browser_tracker_id)?;
         Ok(self)
     }
@@ -209,6 +203,8 @@ impl Account {
             alias: self.alias.clone(),
             description: self.description.clone(),
             group: self.group.clone(),
+            tags: self.tags.clone(),
+            fields: self.fields.clone(),
             valid: self.valid,
             health: self.health(),
             last_used_at: self.last_used_at,
@@ -242,6 +238,8 @@ pub struct AccountSummary {
     pub alias: String,
     pub description: String,
     pub group: String,
+    pub tags: Vec<String>,
+    pub fields: BTreeMap<String, String>,
     pub valid: bool,
     pub health: HealthStatus,
     pub last_used_at: Option<DateTime<Utc>>,
@@ -268,6 +266,10 @@ pub struct AccountPatch {
     pub description: Option<String>,
     #[serde(default)]
     pub group: Option<String>,
+    #[serde(default)]
+    pub tags: Option<Vec<String>>,
+    #[serde(default)]
+    pub fields: Option<BTreeMap<String, String>>,
 }
 
 fn default_group() -> String {

@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::fs;
 use std::path::{Path, PathBuf};
 
 use aes_gcm::aead::{Aead, KeyInit, Payload};
@@ -15,10 +16,16 @@ use zeroize::Zeroizing;
 use crate::atomic_io;
 use crate::error::CoreError;
 use crate::model::{Account, AccountPatch, AccountSummary};
+use crate::recovery_key;
+use crate::security_questions::{self, SecurityAnswer};
 use crate::validation;
 
 pub const VAULT_FORMAT: &str = "althive-vault";
-pub const VAULT_VERSION: u32 = 1;
+/// Current envelope version: a random data key wrapped by a passphrase slot and
+/// an optional security-question slot.
+pub const VAULT_VERSION: u32 = 2;
+/// First envelope version; the passphrase key encrypted the payload directly.
+const LEGACY_VAULT_VERSION: u32 = 1;
 pub const MAX_VAULT_BYTES: u64 = 64 * 1024 * 1024;
 pub const MAX_ACCOUNTS: usize = 5_000;
 
@@ -30,6 +37,7 @@ const KDF_ALGORITHM: &str = "argon2id";
 const SALT_LEN: usize = 16;
 const NONCE_LEN: usize = 12;
 const KEY_LEN: usize = 32;
+const GCM_TAG_LEN: usize = 16;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -102,10 +110,52 @@ struct EnvelopeKdf {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+struct EnvelopeWrappedKey {
+    nonce: String,
+    wrapped_key: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct EnvelopeSecuritySlot {
+    nonce: String,
+    wrapped_key: String,
+    salt: String,
+    memory_kib: u32,
+    iterations: u32,
+    parallelism: u32,
+    question_ids: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct EnvelopeRecoverySlot {
+    nonce: String,
+    wrapped_key: String,
+    salt: String,
+    memory_kib: u32,
+    iterations: u32,
+    parallelism: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct EnvelopeKeySlots {
+    passphrase: EnvelopeWrappedKey,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    security: Option<EnvelopeSecuritySlot>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    recovery: Option<EnvelopeRecoverySlot>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct VaultEnvelope {
     format: String,
     version: u32,
     kdf: EnvelopeKdf,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    key_slots: Option<EnvelopeKeySlots>,
     nonce: String,
     ciphertext: String,
 }
@@ -143,11 +193,42 @@ pub enum UpsertOutcome {
     Updated,
 }
 
-pub struct Vault {
-    path: PathBuf,
-    key: Zeroizing<[u8; KEY_LEN]>,
+/// Public summary of the recovery setup; never includes answers or codes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecoveryStatus {
+    pub configured: bool,
+    pub question_ids: Vec<String>,
+    pub recovery_key_configured: bool,
+}
+
+struct SecuritySlotMaterial {
+    question_ids: Vec<String>,
     salt: Vec<u8>,
     kdf: KdfConfig,
+    nonce: [u8; NONCE_LEN],
+    wrapped_key: Vec<u8>,
+}
+
+struct RecoverySlotMaterial {
+    salt: Vec<u8>,
+    kdf: KdfConfig,
+    nonce: [u8; NONCE_LEN],
+    wrapped_key: Vec<u8>,
+}
+
+pub struct Vault {
+    path: PathBuf,
+    /// Random key that encrypts the account payload.
+    data_key: Zeroizing<[u8; KEY_LEN]>,
+    /// Passphrase-derived key that wraps `data_key` in the passphrase slot.
+    wrap_key: Zeroizing<[u8; KEY_LEN]>,
+    salt: Vec<u8>,
+    kdf: KdfConfig,
+    /// Optional slot that wraps `data_key` with a key derived from security answers.
+    security: Option<SecuritySlotMaterial>,
+    /// Optional slot that wraps `data_key` with a key derived from a recovery code.
+    recovery: Option<RecoverySlotMaterial>,
     accounts: Vec<Account>,
     skip_next_backup_rotation: bool,
 }
@@ -157,6 +238,8 @@ impl std::fmt::Debug for Vault {
         f.debug_struct("Vault")
             .field("path", &self.path)
             .field("account_count", &self.accounts.len())
+            .field("has_security_questions", &self.security.is_some())
+            .field("has_recovery_key", &self.recovery.is_some())
             .finish()
     }
 }
@@ -171,42 +254,102 @@ impl Vault {
         password: &str,
         kdf: KdfConfig,
     ) -> Result<Self, CoreError> {
+        let (vault, _code) = Self::create_with_recovery_code(path, password, kdf)?;
+        Ok(vault)
+    }
+
+    /// Creates a vault and returns its one-time offline recovery code.
+    pub fn create_with_recovery_code(
+        path: &Path,
+        password: &str,
+        kdf: KdfConfig,
+    ) -> Result<(Self, String), CoreError> {
         validation::validate_password(password)?;
         if path.exists() {
             return Err(CoreError::Duplicate(
                 "A vault already exists at this location".into(),
             ));
         }
+        kdf.validate()?;
+        kdf.validate_work_cap()?;
 
         let salt = generate_salt();
-        let key = derive_key(password, &salt, kdf)?;
+        let wrap_key = derive_key(password, &salt, kdf)?;
+        let data_key = Zeroizing::new(random_bytes::<KEY_LEN>());
+        let recovery_code = recovery_key::generate();
+        let recovery = build_recovery_slot(&data_key, &recovery_code, kdf)?;
         let mut vault = Self {
             path: path.to_path_buf(),
-            key,
+            data_key,
+            wrap_key,
             salt,
             kdf,
+            security: None,
+            recovery: Some(recovery),
             accounts: Vec::new(),
             skip_next_backup_rotation: false,
         };
         vault.save()?;
-        Ok(vault)
+        Ok((vault, recovery_code))
+    }
+
+    /// Replaces the recovery code; requires the current passphrase and returns
+    /// the new code once so it can be shown to the user.
+    pub fn regenerate_recovery_code(
+        &mut self,
+        current_password: &str,
+    ) -> Result<String, CoreError> {
+        let candidate = derive_key(current_password, &self.salt, self.kdf)?;
+        if *candidate != *self.wrap_key {
+            return Err(CoreError::VaultAuthFailed(
+                "The current password is not right".into(),
+            ));
+        }
+        let code = recovery_key::generate();
+        let slot = build_recovery_slot(&self.data_key, &code, KdfConfig::default())?;
+        let previous = self.recovery.replace(slot);
+        if let Err(error) = self.save() {
+            self.recovery = previous;
+            return Err(error);
+        }
+        Ok(code)
     }
 
     pub fn open(path: &Path, password: &str) -> Result<Self, CoreError> {
         let data = read_vault_bytes(path)?;
-        let opened = decrypt_envelope(&data, password)?;
-        let data: VaultData = serde_json::from_slice(&opened.plaintext)
-            .map_err(|_| CoreError::VaultCorrupt("The vault contents are damaged".into()))?;
-        let accounts = validate_loaded_accounts(data.accounts)?;
+        let envelope = parse_envelope(&data)?;
+        let kdf = parse_envelope_kdf(&envelope)?;
+        let salt = decode_envelope_salt(&envelope.kdf.salt)?;
+        match envelope.version {
+            LEGACY_VAULT_VERSION => open_legacy(path, &envelope, salt, kdf, password),
+            VAULT_VERSION => open_v2(path, &envelope, salt, kdf, password),
+            other => Err(CoreError::Unsupported(format!(
+                "Unsupported vault version {other}"
+            ))),
+        }
+    }
 
-        Ok(Self {
-            path: path.to_path_buf(),
-            key: opened.key,
-            salt: opened.salt,
-            kdf: opened.kdf,
-            accounts,
-            skip_next_backup_rotation: false,
-        })
+    /// Restores the `.bak` copy after the user confirms the passphrase, moving
+    /// the unreadable primary file aside instead of deleting it.
+    pub fn recover_from_backup(path: &Path, password: &str) -> Result<Self, CoreError> {
+        let backup = atomic_io::backup_path_for(path);
+        if !backup.exists() {
+            return Err(CoreError::NotFound(
+                "No backup copy of the vault was found".into(),
+            ));
+        }
+        let mut vault = Self::open(&backup, password)?;
+        if path.exists() {
+            let stamp = Utc::now().format("%Y%m%d-%H%M%S");
+            let aside = path.with_file_name(format!("vault.corrupt-{stamp}.json"));
+            fs::rename(path, &aside).map_err(|error| {
+                CoreError::Storage(format!("Failed to move the broken vault aside: {error}"))
+            })?;
+        }
+        vault.path = path.to_path_buf();
+        vault.skip_next_backup_rotation = true;
+        vault.save()?;
+        Ok(vault)
     }
 
     /// Opens the primary vault, falling back to its `.bak` companion when the primary is unreadable.
@@ -235,14 +378,14 @@ impl Vault {
     ///
     /// `new_password` of `None` keeps the current passphrase but still rotates
     /// the salt and upgrades the KDF settings, which is how older vaults get
-    /// the "make my vault stronger" treatment.
+    /// the "make my vault stronger" treatment. Security questions stay valid.
     pub fn change_passphrase(
         &mut self,
         current: &str,
         new_password: Option<&str>,
     ) -> Result<(), CoreError> {
         let candidate = derive_key(current, &self.salt, self.kdf)?;
-        if *candidate != *self.key {
+        if *candidate != *self.wrap_key {
             return Err(CoreError::VaultAuthFailed(
                 "The current password is not right".into(),
             ));
@@ -254,10 +397,16 @@ impl Vault {
 
         let salt = generate_salt();
         let kdf = KdfConfig::default();
-        self.key = derive_key(next, &salt, kdf)?;
-        self.salt = salt;
-        self.kdf = kdf;
-        self.save()?;
+        let wrap_key = derive_key(next, &salt, kdf)?;
+        let previous_salt = std::mem::replace(&mut self.salt, salt);
+        let previous_kdf = std::mem::replace(&mut self.kdf, kdf);
+        let previous_wrap_key = std::mem::replace(&mut self.wrap_key, wrap_key);
+        if let Err(error) = self.save() {
+            self.salt = previous_salt;
+            self.kdf = previous_kdf;
+            self.wrap_key = previous_wrap_key;
+            return Err(error);
+        }
 
         // Confirm the rewritten vault opens with the new settings.
         let verified = Vault::open(&self.path, next)?;
@@ -269,12 +418,65 @@ impl Vault {
         Ok(())
     }
 
+    /// Replaces the security questions and answers; requires the current passphrase.
+    pub fn set_security_questions(
+        &mut self,
+        current_password: &str,
+        answers: &[SecurityAnswer],
+    ) -> Result<(), CoreError> {
+        let candidate = derive_key(current_password, &self.salt, self.kdf)?;
+        if *candidate != *self.wrap_key {
+            return Err(CoreError::VaultAuthFailed(
+                "The current password is not right".into(),
+            ));
+        }
+        let normalized = security_questions::normalize_answers(answers)?;
+        let salt = generate_salt();
+        let kdf = KdfConfig::default();
+        let answer_key = derive_key(&normalized.canonical, &salt, kdf)?;
+        let nonce = random_bytes::<NONCE_LEN>();
+        let wrapped_key = encrypt_bytes(
+            &answer_key,
+            &nonce,
+            &self.data_key[..],
+            &aad_security(&salt, kdf, &normalized.question_ids),
+        )?;
+        let previous = self.security.replace(SecuritySlotMaterial {
+            question_ids: normalized.question_ids,
+            salt,
+            kdf,
+            nonce,
+            wrapped_key,
+        });
+        if let Err(error) = self.save() {
+            self.security = previous;
+            return Err(error);
+        }
+        Ok(())
+    }
+
     /// True when the vault was not created with the current default KDF settings.
     pub fn needs_kdf_upgrade(&self) -> bool {
         self.kdf != KdfConfig::default()
     }
 
     pub fn save(&mut self) -> Result<(), CoreError> {
+        let bytes = self.build_envelope()?;
+        if self.skip_next_backup_rotation {
+            self.skip_next_backup_rotation = false;
+        } else {
+            atomic_io::rotate_backup(&self.path)?;
+        }
+        atomic_io::write_private_file(&self.path, &bytes)
+    }
+
+    /// Builds a standalone encrypted backup that keeps the vault passphrase slot,
+    /// recovery slot, and security slot so the same secrets open it.
+    pub fn export_backup_bytes(&self) -> Result<Vec<u8>, CoreError> {
+        self.build_envelope()
+    }
+
+    fn build_envelope(&self) -> Result<Vec<u8>, CoreError> {
         let data = VaultPayload {
             accounts: &self.accounts,
         };
@@ -282,14 +484,57 @@ impl Vault {
             serde_json::to_vec(&data)
                 .map_err(|_| CoreError::Storage("Failed to serialize vault data".into()))?,
         );
-        let envelope = encrypt_with_key(&plaintext, &self.key, &self.salt, self.kdf)?;
+        let payload_nonce = random_bytes::<NONCE_LEN>();
+        let ciphertext = encrypt_bytes(&self.data_key, &payload_nonce, &plaintext, &aad_payload())?;
 
-        if self.skip_next_backup_rotation {
-            self.skip_next_backup_rotation = false;
-        } else {
-            atomic_io::rotate_backup(&self.path)?;
-        }
-        atomic_io::write_private_file(&self.path, &envelope)
+        let passphrase_nonce = random_bytes::<NONCE_LEN>();
+        let wrapped_data_key = encrypt_bytes(
+            &self.wrap_key,
+            &passphrase_nonce,
+            &self.data_key[..],
+            &aad_passphrase(&self.salt, self.kdf),
+        )?;
+        let security = self.security.as_ref().map(|material| EnvelopeSecuritySlot {
+            nonce: BASE64.encode(material.nonce),
+            wrapped_key: BASE64.encode(&material.wrapped_key),
+            salt: BASE64.encode(&material.salt),
+            memory_kib: material.kdf.memory_kib,
+            iterations: material.kdf.iterations,
+            parallelism: material.kdf.parallelism,
+            question_ids: material.question_ids.clone(),
+        });
+        let recovery = self.recovery.as_ref().map(|material| EnvelopeRecoverySlot {
+            nonce: BASE64.encode(material.nonce),
+            wrapped_key: BASE64.encode(&material.wrapped_key),
+            salt: BASE64.encode(&material.salt),
+            memory_kib: material.kdf.memory_kib,
+            iterations: material.kdf.iterations,
+            parallelism: material.kdf.parallelism,
+        });
+
+        let envelope = VaultEnvelope {
+            format: VAULT_FORMAT.to_string(),
+            version: VAULT_VERSION,
+            kdf: EnvelopeKdf {
+                algorithm: KDF_ALGORITHM.to_string(),
+                salt: BASE64.encode(&self.salt),
+                memory_kib: self.kdf.memory_kib,
+                iterations: self.kdf.iterations,
+                parallelism: self.kdf.parallelism,
+            },
+            key_slots: Some(EnvelopeKeySlots {
+                passphrase: EnvelopeWrappedKey {
+                    nonce: BASE64.encode(passphrase_nonce),
+                    wrapped_key: BASE64.encode(&wrapped_data_key),
+                },
+                security,
+                recovery,
+            }),
+            nonce: BASE64.encode(payload_nonce),
+            ciphertext: BASE64.encode(ciphertext),
+        };
+        serde_json::to_vec(&envelope)
+            .map_err(|_| CoreError::Crypto("Failed to serialize encrypted data".into()))
     }
 
     pub fn path(&self) -> &Path {
@@ -340,6 +585,12 @@ impl Vault {
             if existing.group == validation::DEFAULT_GROUP && !account.group.is_empty() {
                 existing.group = account.group;
             }
+            if existing.tags.is_empty() && !account.tags.is_empty() {
+                existing.tags = account.tags;
+            }
+            if existing.fields.is_empty() && !account.fields.is_empty() {
+                existing.fields = account.fields;
+            }
             self.save()?;
             return Ok(UpsertOutcome::Updated);
         }
@@ -374,6 +625,13 @@ impl Vault {
         }
         if let Some(group) = patch.group {
             account.group = validation::normalize_group_name(&group)?;
+        }
+        if let Some(tags) = patch.tags {
+            account.tags = validation::normalize_tags(&tags)?;
+        }
+        if let Some(fields) = patch.fields {
+            validation::validate_custom_fields(&fields)?;
+            account.fields = fields;
         }
         self.save()?;
         Ok(self.accounts[index].summary(Utc::now()))
@@ -417,6 +675,104 @@ impl Vault {
         }
         self.save()?;
         Ok(true)
+    }
+
+    /// Removes several accounts in one save.
+    pub fn remove_accounts(&mut self, user_ids: &[i64]) -> Result<usize, CoreError> {
+        let before = self.accounts.len();
+        self.accounts
+            .retain(|account| !user_ids.contains(&account.user_id));
+        let removed = before - self.accounts.len();
+        if removed > 0 {
+            self.save()?;
+        }
+        Ok(removed)
+    }
+
+    /// Moves accounts to a group and adds or removes one tag, saving once.
+    pub fn bulk_update_accounts(
+        &mut self,
+        user_ids: &[i64],
+        group: Option<&str>,
+        add_tag: Option<&str>,
+        remove_tag: Option<&str>,
+    ) -> Result<Vec<AccountSummary>, CoreError> {
+        let group = match group {
+            Some(name) => Some(validation::normalize_group_name(name)?),
+            None => None,
+        };
+        let add_tag = match add_tag {
+            Some(tag) => {
+                validation::normalize_tags(&[tag.to_string()]).map(|tags| tags.into_iter().next())
+            }
+            None => Ok(None),
+        }?;
+        let remove_tag = remove_tag.map(str::trim).filter(|tag| !tag.is_empty());
+        let ids: HashSet<i64> = user_ids.iter().copied().collect();
+        if ids.is_empty() {
+            return Err(CoreError::InvalidInput(
+                "Select at least one account".into(),
+            ));
+        }
+        if let Some(tag) = &add_tag {
+            let limit = validation::MAX_TAGS;
+            let over_limit = self.accounts.iter().any(|account| {
+                ids.contains(&account.user_id)
+                    && account.tags.len() >= limit
+                    && !account
+                        .tags
+                        .iter()
+                        .any(|existing| existing.eq_ignore_ascii_case(tag))
+            });
+            if over_limit {
+                return Err(CoreError::InvalidInput(format!(
+                    "An account can have at most {limit} tags"
+                )));
+            }
+        }
+        let mut changed = 0usize;
+        for account in &mut self.accounts {
+            if !ids.contains(&account.user_id) {
+                continue;
+            }
+            let mut touched = false;
+            if let Some(group) = &group {
+                account.group = group.clone();
+                touched = true;
+            }
+            if let Some(tag) = &add_tag {
+                if !account
+                    .tags
+                    .iter()
+                    .any(|existing| existing.eq_ignore_ascii_case(tag))
+                {
+                    account.tags.push(tag.clone());
+                    touched = true;
+                }
+            }
+            if let Some(tag) = remove_tag {
+                let before = account.tags.len();
+                account
+                    .tags
+                    .retain(|existing| !existing.eq_ignore_ascii_case(tag));
+                if account.tags.len() != before {
+                    touched = true;
+                }
+            }
+            if touched {
+                changed += 1;
+            }
+        }
+        if changed > 0 {
+            self.save()?;
+        }
+        let now = Utc::now();
+        Ok(self
+            .accounts
+            .iter()
+            .filter(|account| ids.contains(&account.user_id))
+            .map(|account| account.summary(now))
+            .collect())
     }
 
     /// Applies account updates produced by validation without re-reading secrets.
@@ -494,6 +850,15 @@ impl Vault {
                     .enumerate()
                     .map(|(index, account)| (account.user_id, index))
                     .collect();
+                let new_count = deduped
+                    .iter()
+                    .filter(|account| !index_by_user.contains_key(&account.user_id))
+                    .count();
+                if self.accounts.len() + new_count > MAX_ACCOUNTS {
+                    return Err(CoreError::TooLarge(format!(
+                        "The vault supports at most {MAX_ACCOUNTS} accounts"
+                    )));
+                }
                 let mut added = 0usize;
                 let mut replaced = 0usize;
                 for account in deduped {
@@ -501,11 +866,6 @@ impl Vault {
                         self.accounts[index] = account;
                         replaced += 1;
                     } else {
-                        if self.accounts.len() >= MAX_ACCOUNTS {
-                            return Err(CoreError::TooLarge(format!(
-                                "The vault supports at most {MAX_ACCOUNTS} accounts"
-                            )));
-                        }
                         index_by_user.insert(account.user_id, self.accounts.len());
                         self.accounts.push(account);
                         added += 1;
@@ -531,17 +891,446 @@ pub struct AccountValidationUpdate {
     pub display_name: Option<String>,
 }
 
-struct DecryptedEnvelope {
-    plaintext: Zeroizing<Vec<u8>>,
-    key: Zeroizing<[u8; KEY_LEN]>,
+/// Reports whether security questions are configured without needing the passphrase.
+pub fn recovery_status(path: &Path) -> Result<RecoveryStatus, CoreError> {
+    if !path.exists() {
+        return Ok(RecoveryStatus {
+            configured: false,
+            question_ids: Vec::new(),
+            recovery_key_configured: false,
+        });
+    }
+    let data = read_vault_bytes(path)?;
+    let envelope = parse_envelope(&data)?;
+    if envelope.version == VAULT_VERSION {
+        let slots = envelope.key_slots.as_ref();
+        let recovery_key_configured = slots.map(|slots| slots.recovery.is_some()).unwrap_or(false);
+        if let Some(slot) = slots.and_then(|slots| slots.security.as_ref()) {
+            let question_ids = security_questions::validate_question_ids(&slot.question_ids)
+                .map_err(|error| CoreError::VaultCorrupt(error.message()))?;
+            return Ok(RecoveryStatus {
+                configured: true,
+                question_ids,
+                recovery_key_configured,
+            });
+        }
+        return Ok(RecoveryStatus {
+            configured: false,
+            question_ids: Vec::new(),
+            recovery_key_configured,
+        });
+    }
+    Ok(RecoveryStatus {
+        configured: false,
+        question_ids: Vec::new(),
+        recovery_key_configured: false,
+    })
+}
+
+/// Resets a forgotten passphrase with the offline recovery code shown at setup.
+///
+/// The code unwraps the data key from the recovery slot; the passphrase slot is
+/// replaced while the recovery and security slots keep working.
+pub fn reset_with_recovery_key(
+    path: &Path,
+    recovery_code: &str,
+    new_password: &str,
+) -> Result<Vault, CoreError> {
+    validation::validate_password(new_password)?;
+    let code_guard = Zeroizing::new(recovery_code.to_string());
+    let canonical = recovery_key::canonical(&code_guard)?;
+    let data = read_vault_bytes(path)?;
+    let envelope = parse_envelope(&data)?;
+    if envelope.version != VAULT_VERSION {
+        return Err(CoreError::InvalidInput(
+            "This vault has no recovery key set up".into(),
+        ));
+    }
+    let slots = envelope
+        .key_slots
+        .as_ref()
+        .ok_or_else(|| CoreError::VaultCorrupt("The vault key slots are missing".into()))?;
+    let slot = slots
+        .recovery
+        .as_ref()
+        .ok_or_else(|| CoreError::InvalidInput("This vault has no recovery key set up".into()))?;
+    let material = parse_recovery_slot(slot)?;
+    let data_key = unwrap_recovery_slot(&material, &canonical, "The recovery code is not right")?;
+
+    let payload_nonce = decode_fixed::<NONCE_LEN>(&envelope.nonce, "The vault nonce is damaged")?;
+    let ciphertext = BASE64
+        .decode(&envelope.ciphertext)
+        .map_err(|_| CoreError::VaultCorrupt("The vault data is damaged".into()))?;
+    let plaintext = decrypt_bytes(
+        &data_key,
+        &payload_nonce,
+        &ciphertext,
+        &aad_payload(),
+        "The vault data is damaged",
+    )?;
+    let vault_data: VaultData = serde_json::from_slice(&plaintext)
+        .map_err(|_| CoreError::VaultCorrupt("The vault contents are damaged".into()))?;
+    let accounts = validate_loaded_accounts(vault_data.accounts)?;
+    let security = slots
+        .security
+        .as_ref()
+        .map(parse_security_slot)
+        .transpose()?;
+
+    let salt = generate_salt();
+    let kdf = KdfConfig::default();
+    let wrap_key = derive_key(new_password, &salt, kdf)?;
+    let mut vault = Vault {
+        path: path.to_path_buf(),
+        data_key,
+        wrap_key,
+        salt,
+        kdf,
+        security,
+        recovery: Some(material),
+        accounts,
+        skip_next_backup_rotation: false,
+    };
+    vault.save()?;
+
+    let verified = Vault::open(path, new_password)?;
+    if verified.accounts().len() != vault.accounts.len() {
+        return Err(CoreError::Storage(
+            "The vault did not reopen after the password reset".into(),
+        ));
+    }
+    Ok(vault)
+}
+
+/// Resets a forgotten passphrase after the three security answers check out.
+///
+/// The answers unwrap the data key from the security slot; only the passphrase
+/// slot is replaced, so the same questions keep working for later resets.
+pub fn reset_with_security_answers(
+    path: &Path,
+    answers: &[SecurityAnswer],
+    new_password: &str,
+) -> Result<Vault, CoreError> {
+    validation::validate_password(new_password)?;
+    let data = read_vault_bytes(path)?;
+    let envelope = parse_envelope(&data)?;
+    if envelope.version != VAULT_VERSION {
+        return Err(CoreError::InvalidInput(
+            "This vault has no security questions set up".into(),
+        ));
+    }
+    let slots = envelope
+        .key_slots
+        .as_ref()
+        .ok_or_else(|| CoreError::VaultCorrupt("The vault key slots are missing".into()))?;
+    let slot = slots.security.as_ref().ok_or_else(|| {
+        CoreError::InvalidInput("This vault has no security questions set up".into())
+    })?;
+    let material = parse_security_slot(slot)?;
+    let normalized = security_questions::normalize_answers(answers)?;
+    if normalized.question_ids != material.question_ids {
+        return Err(CoreError::InvalidInput(
+            "Answer all three security questions".into(),
+        ));
+    }
+
+    let answer_key = derive_key(&normalized.canonical, &material.salt, material.kdf)?;
+    let unwrapped = decrypt_bytes(
+        &answer_key,
+        &material.nonce,
+        &material.wrapped_key,
+        &aad_security(&material.salt, material.kdf, &material.question_ids),
+        "One or more answers are not right",
+    )?;
+    if unwrapped.len() != KEY_LEN {
+        return Err(CoreError::VaultCorrupt(
+            "The security question data is damaged".into(),
+        ));
+    }
+    let mut data_key = Zeroizing::new([0u8; KEY_LEN]);
+    data_key.copy_from_slice(&unwrapped);
+
+    let payload_nonce = decode_fixed::<NONCE_LEN>(&envelope.nonce, "The vault nonce is damaged")?;
+    let ciphertext = BASE64
+        .decode(&envelope.ciphertext)
+        .map_err(|_| CoreError::VaultCorrupt("The vault data is damaged".into()))?;
+    let plaintext = decrypt_bytes(
+        &data_key,
+        &payload_nonce,
+        &ciphertext,
+        &aad_payload(),
+        "The vault data is damaged",
+    )?;
+    let vault_data: VaultData = serde_json::from_slice(&plaintext)
+        .map_err(|_| CoreError::VaultCorrupt("The vault contents are damaged".into()))?;
+    let accounts = validate_loaded_accounts(vault_data.accounts)?;
+
+    let salt = generate_salt();
+    let kdf = KdfConfig::default();
+    let wrap_key = derive_key(new_password, &salt, kdf)?;
+    let recovery = slots
+        .recovery
+        .as_ref()
+        .map(parse_recovery_slot)
+        .transpose()?;
+    let mut vault = Vault {
+        path: path.to_path_buf(),
+        data_key,
+        wrap_key,
+        salt,
+        kdf,
+        security: Some(material),
+        recovery,
+        accounts,
+        skip_next_backup_rotation: false,
+    };
+    vault.save()?;
+
+    let verified = Vault::open(path, new_password)?;
+    if verified.accounts().len() != vault.accounts.len() {
+        return Err(CoreError::Storage(
+            "The vault did not reopen after the password reset".into(),
+        ));
+    }
+    Ok(vault)
+}
+
+fn open_legacy(
+    path: &Path,
+    envelope: &VaultEnvelope,
     salt: Vec<u8>,
     kdf: KdfConfig,
+    password: &str,
+) -> Result<Vault, CoreError> {
+    let nonce = decode_fixed::<NONCE_LEN>(&envelope.nonce, "The vault nonce is damaged")?;
+    let ciphertext = BASE64
+        .decode(&envelope.ciphertext)
+        .map_err(|_| CoreError::VaultCorrupt("The vault data is damaged".into()))?;
+    let wrap_key = derive_key(password, &salt, kdf)?;
+    let plaintext = decrypt_bytes(
+        &wrap_key,
+        &nonce,
+        &ciphertext,
+        &legacy_aad(&salt, kdf),
+        "Incorrect password or damaged vault data",
+    )?;
+    let data: VaultData = serde_json::from_slice(&plaintext)
+        .map_err(|_| CoreError::VaultCorrupt("The vault contents are damaged".into()))?;
+    let accounts = validate_loaded_accounts(data.accounts)?;
+
+    // Upgrade in memory to a random data key; the next save rewrites the file.
+    let data_key = Zeroizing::new(random_bytes::<KEY_LEN>());
+    Ok(Vault {
+        path: path.to_path_buf(),
+        data_key,
+        wrap_key,
+        salt,
+        kdf,
+        security: None,
+        recovery: None,
+        accounts,
+        skip_next_backup_rotation: false,
+    })
+}
+
+fn open_v2(
+    path: &Path,
+    envelope: &VaultEnvelope,
+    salt: Vec<u8>,
+    kdf: KdfConfig,
+    password: &str,
+) -> Result<Vault, CoreError> {
+    let slots = envelope
+        .key_slots
+        .as_ref()
+        .ok_or_else(|| CoreError::VaultCorrupt("The vault key slots are missing".into()))?;
+    let wrap_key = derive_key(password, &salt, kdf)?;
+    let passphrase_nonce =
+        decode_fixed::<NONCE_LEN>(&slots.passphrase.nonce, "The vault key data is damaged")?;
+    let passphrase_wrapped = decode_wrapped(
+        &slots.passphrase.wrapped_key,
+        "The vault key data is damaged",
+    )?;
+    let unwrapped = decrypt_bytes(
+        &wrap_key,
+        &passphrase_nonce,
+        &passphrase_wrapped,
+        &aad_passphrase(&salt, kdf),
+        "Incorrect password or damaged vault data",
+    )?;
+    if unwrapped.len() != KEY_LEN {
+        return Err(CoreError::VaultCorrupt(
+            "The vault key data is damaged".into(),
+        ));
+    }
+    let mut data_key = Zeroizing::new([0u8; KEY_LEN]);
+    data_key.copy_from_slice(&unwrapped);
+
+    let payload_nonce = decode_fixed::<NONCE_LEN>(&envelope.nonce, "The vault nonce is damaged")?;
+    let ciphertext = BASE64
+        .decode(&envelope.ciphertext)
+        .map_err(|_| CoreError::VaultCorrupt("The vault data is damaged".into()))?;
+    let plaintext = decrypt_bytes(
+        &data_key,
+        &payload_nonce,
+        &ciphertext,
+        &aad_payload(),
+        "Incorrect password or damaged vault data",
+    )?;
+    let data: VaultData = serde_json::from_slice(&plaintext)
+        .map_err(|_| CoreError::VaultCorrupt("The vault contents are damaged".into()))?;
+    let accounts = validate_loaded_accounts(data.accounts)?;
+    let security = slots
+        .security
+        .as_ref()
+        .map(parse_security_slot)
+        .transpose()?;
+    let recovery = slots
+        .recovery
+        .as_ref()
+        .map(parse_recovery_slot)
+        .transpose()?;
+
+    Ok(Vault {
+        path: path.to_path_buf(),
+        data_key,
+        wrap_key,
+        salt,
+        kdf,
+        security,
+        recovery,
+        accounts,
+        skip_next_backup_rotation: false,
+    })
+}
+
+fn parse_security_slot(slot: &EnvelopeSecuritySlot) -> Result<SecuritySlotMaterial, CoreError> {
+    let damaged = || CoreError::VaultCorrupt("The security question data is damaged".into());
+    let question_ids = security_questions::validate_question_ids(&slot.question_ids)
+        .map_err(|error| CoreError::VaultCorrupt(error.message()))?;
+    let salt = BASE64.decode(&slot.salt).map_err(|_| damaged())?;
+    if salt.len() != SALT_LEN {
+        return Err(damaged());
+    }
+    let kdf = KdfConfig {
+        memory_kib: slot.memory_kib,
+        iterations: slot.iterations,
+        parallelism: slot.parallelism,
+    };
+    if kdf.validate().is_err() || kdf.validate_work_cap().is_err() {
+        return Err(damaged());
+    }
+    let nonce = decode_fixed::<NONCE_LEN>(&slot.nonce, "The security question data is damaged")?;
+    let wrapped_key = decode_wrapped(&slot.wrapped_key, "The security question data is damaged")?;
+    Ok(SecuritySlotMaterial {
+        question_ids,
+        salt,
+        kdf,
+        nonce,
+        wrapped_key,
+    })
+}
+
+fn parse_recovery_slot(slot: &EnvelopeRecoverySlot) -> Result<RecoverySlotMaterial, CoreError> {
+    let damaged = || CoreError::VaultCorrupt("The recovery key data is damaged".into());
+    let salt = BASE64.decode(&slot.salt).map_err(|_| damaged())?;
+    if salt.len() != SALT_LEN {
+        return Err(damaged());
+    }
+    let kdf = KdfConfig {
+        memory_kib: slot.memory_kib,
+        iterations: slot.iterations,
+        parallelism: slot.parallelism,
+    };
+    if kdf.validate().is_err() || kdf.validate_work_cap().is_err() {
+        return Err(damaged());
+    }
+    let nonce = decode_fixed::<NONCE_LEN>(&slot.nonce, "The recovery key data is damaged")?;
+    let wrapped_key = decode_wrapped(&slot.wrapped_key, "The recovery key data is damaged")?;
+    Ok(RecoverySlotMaterial {
+        salt,
+        kdf,
+        nonce,
+        wrapped_key,
+    })
+}
+
+fn build_recovery_slot(
+    data_key: &[u8; KEY_LEN],
+    recovery_code: &str,
+    kdf: KdfConfig,
+) -> Result<RecoverySlotMaterial, CoreError> {
+    let canonical = recovery_key::canonical(recovery_code)?;
+    let salt = generate_salt();
+    let key = derive_key(&canonical, &salt, kdf)?;
+    let nonce = random_bytes::<NONCE_LEN>();
+    let wrapped_key = encrypt_bytes(&key, &nonce, &data_key[..], &aad_recovery(&salt, kdf))?;
+    Ok(RecoverySlotMaterial {
+        salt,
+        kdf,
+        nonce,
+        wrapped_key,
+    })
+}
+
+fn parse_envelope(data: &[u8]) -> Result<VaultEnvelope, CoreError> {
+    let envelope: VaultEnvelope = serde_json::from_slice(data).map_err(|_| {
+        CoreError::VaultCorrupt("The vault file is not a valid AltHive vault".into())
+    })?;
+    if envelope.format != VAULT_FORMAT {
+        return Err(CoreError::VaultCorrupt(
+            "The vault file uses an unrecognized format".into(),
+        ));
+    }
+    if envelope.version != LEGACY_VAULT_VERSION && envelope.version != VAULT_VERSION {
+        return Err(CoreError::Unsupported(format!(
+            "Unsupported vault version {}",
+            envelope.version
+        )));
+    }
+    if envelope.kdf.algorithm != KDF_ALGORITHM {
+        return Err(CoreError::Unsupported(
+            "Unsupported vault key derivation algorithm".into(),
+        ));
+    }
+    Ok(envelope)
+}
+
+fn parse_envelope_kdf(envelope: &VaultEnvelope) -> Result<KdfConfig, CoreError> {
+    let kdf = KdfConfig {
+        memory_kib: envelope.kdf.memory_kib,
+        iterations: envelope.kdf.iterations,
+        parallelism: envelope.kdf.parallelism,
+    };
+    if kdf.validate().is_err() {
+        return Err(CoreError::VaultCorrupt(
+            "The vault file has invalid key derivation settings".into(),
+        ));
+    }
+    kdf.validate_work_cap()?;
+    Ok(kdf)
+}
+
+fn decode_envelope_salt(encoded: &str) -> Result<Vec<u8>, CoreError> {
+    let salt = BASE64
+        .decode(encoded)
+        .map_err(|_| CoreError::VaultCorrupt("The vault salt is damaged".into()))?;
+    if salt.len() != SALT_LEN {
+        return Err(CoreError::VaultCorrupt("The vault salt is damaged".into()));
+    }
+    Ok(salt)
 }
 
 fn generate_salt() -> Vec<u8> {
     let mut salt = vec![0u8; SALT_LEN];
     OsRng.fill_bytes(&mut salt);
     salt
+}
+
+fn random_bytes<const N: usize>() -> [u8; N] {
+    let mut bytes = [0u8; N];
+    OsRng.fill_bytes(&mut bytes);
+    bytes
 }
 
 fn derive_key(
@@ -569,9 +1358,9 @@ fn derive_key(
     Ok(key)
 }
 
-fn associated_data(salt: &[u8], kdf: KdfConfig) -> String {
+fn legacy_aad(salt: &[u8], kdf: KdfConfig) -> String {
     format!(
-        "{VAULT_FORMAT}:{VAULT_VERSION}:{KDF_ALGORITHM}:{}:{}:{}:{}",
+        "{VAULT_FORMAT}:{LEGACY_VAULT_VERSION}:{KDF_ALGORITHM}:{}:{}:{}:{}",
         BASE64.encode(salt),
         kdf.memory_kib,
         kdf.iterations,
@@ -579,116 +1368,101 @@ fn associated_data(salt: &[u8], kdf: KdfConfig) -> String {
     )
 }
 
-fn encrypt_with_key(
-    plaintext: &[u8],
+fn aad_payload() -> String {
+    format!("{VAULT_FORMAT}:{VAULT_VERSION}:payload")
+}
+
+fn aad_passphrase(salt: &[u8], kdf: KdfConfig) -> String {
+    format!(
+        "{VAULT_FORMAT}:{VAULT_VERSION}:passphrase:{}:{}:{}:{}",
+        BASE64.encode(salt),
+        kdf.memory_kib,
+        kdf.iterations,
+        kdf.parallelism
+    )
+}
+
+fn aad_security(salt: &[u8], kdf: KdfConfig, question_ids: &[String]) -> String {
+    format!(
+        "{VAULT_FORMAT}:{VAULT_VERSION}:security:{}:{}:{}:{}:{}",
+        BASE64.encode(salt),
+        kdf.memory_kib,
+        kdf.iterations,
+        kdf.parallelism,
+        question_ids.join(",")
+    )
+}
+
+fn aad_recovery(salt: &[u8], kdf: KdfConfig) -> String {
+    format!(
+        "{VAULT_FORMAT}:{VAULT_VERSION}:recovery:{}:{}:{}:{}",
+        BASE64.encode(salt),
+        kdf.memory_kib,
+        kdf.iterations,
+        kdf.parallelism
+    )
+}
+
+fn encrypt_bytes(
     key: &[u8; KEY_LEN],
-    salt: &[u8],
-    kdf: KdfConfig,
+    nonce: &[u8; NONCE_LEN],
+    plaintext: &[u8],
+    aad: &str,
 ) -> Result<Vec<u8>, CoreError> {
     let cipher = Aes256Gcm::new(Key::<Aes256Gcm>::from_slice(key));
-    let mut nonce_bytes = [0u8; NONCE_LEN];
-    OsRng.fill_bytes(&mut nonce_bytes);
-    let nonce = Nonce::from_slice(&nonce_bytes);
-    let aad = associated_data(salt, kdf);
-
-    let ciphertext = cipher
+    cipher
         .encrypt(
-            nonce,
+            Nonce::from_slice(nonce),
             Payload {
                 msg: plaintext,
                 aad: aad.as_bytes(),
             },
         )
-        .map_err(|_| CoreError::Crypto("Failed to encrypt data".into()))?;
-
-    let envelope = VaultEnvelope {
-        format: VAULT_FORMAT.to_string(),
-        version: VAULT_VERSION,
-        kdf: EnvelopeKdf {
-            algorithm: KDF_ALGORITHM.to_string(),
-            salt: BASE64.encode(salt),
-            memory_kib: kdf.memory_kib,
-            iterations: kdf.iterations,
-            parallelism: kdf.parallelism,
-        },
-        nonce: BASE64.encode(nonce_bytes),
-        ciphertext: BASE64.encode(ciphertext),
-    };
-
-    serde_json::to_vec(&envelope)
-        .map_err(|_| CoreError::Crypto("Failed to serialize encrypted data".into()))
+        .map_err(|_| CoreError::Crypto("Failed to encrypt data".into()))
 }
 
-fn decrypt_envelope(data: &[u8], password: &str) -> Result<DecryptedEnvelope, CoreError> {
-    let envelope: VaultEnvelope = serde_json::from_slice(data).map_err(|_| {
-        CoreError::VaultCorrupt("The vault file is not a valid AltHive vault".into())
-    })?;
-
-    if envelope.format != VAULT_FORMAT {
-        return Err(CoreError::VaultCorrupt(
-            "The vault file uses an unrecognized format".into(),
-        ));
-    }
-    if envelope.version != VAULT_VERSION {
-        return Err(CoreError::Unsupported(format!(
-            "Unsupported vault version {}",
-            envelope.version
-        )));
-    }
-    if envelope.kdf.algorithm != KDF_ALGORITHM {
-        return Err(CoreError::Unsupported(
-            "Unsupported vault key derivation algorithm".into(),
-        ));
-    }
-
-    let kdf = KdfConfig {
-        memory_kib: envelope.kdf.memory_kib,
-        iterations: envelope.kdf.iterations,
-        parallelism: envelope.kdf.parallelism,
-    };
-    if kdf.validate().is_err() {
-        return Err(CoreError::VaultCorrupt(
-            "The vault file has invalid key derivation settings".into(),
-        ));
-    }
-
-    let salt = BASE64
-        .decode(&envelope.kdf.salt)
-        .map_err(|_| CoreError::VaultCorrupt("The vault salt is damaged".into()))?;
-    if salt.len() != SALT_LEN {
-        return Err(CoreError::VaultCorrupt("The vault salt is damaged".into()));
-    }
-    let nonce_bytes = BASE64
-        .decode(&envelope.nonce)
-        .map_err(|_| CoreError::VaultCorrupt("The vault nonce is damaged".into()))?;
-    if nonce_bytes.len() != NONCE_LEN {
+fn decrypt_bytes(
+    key: &[u8; KEY_LEN],
+    nonce: &[u8],
+    ciphertext: &[u8],
+    aad: &str,
+    auth_message: &str,
+) -> Result<Vec<u8>, CoreError> {
+    if nonce.len() != NONCE_LEN {
         return Err(CoreError::VaultCorrupt("The vault nonce is damaged".into()));
     }
-    let ciphertext = BASE64
-        .decode(&envelope.ciphertext)
-        .map_err(|_| CoreError::VaultCorrupt("The vault data is damaged".into()))?;
-
-    let key = derive_key(password, &salt, kdf)?;
-    let cipher = Aes256Gcm::new(Key::<Aes256Gcm>::from_slice(&key[..]));
-    let aad = associated_data(&salt, kdf);
-    let plaintext = cipher
+    let cipher = Aes256Gcm::new(Key::<Aes256Gcm>::from_slice(key));
+    cipher
         .decrypt(
-            Nonce::from_slice(&nonce_bytes),
+            Nonce::from_slice(nonce),
             Payload {
-                msg: &ciphertext,
+                msg: ciphertext,
                 aad: aad.as_bytes(),
             },
         )
-        .map_err(|_| {
-            CoreError::VaultAuthFailed("Incorrect password or damaged vault data".into())
-        })?;
+        .map_err(|_| CoreError::VaultAuthFailed(auth_message.into()))
+}
 
-    Ok(DecryptedEnvelope {
-        plaintext: Zeroizing::new(plaintext),
-        key,
-        salt,
-        kdf,
-    })
+fn decode_fixed<const N: usize>(value: &str, message: &str) -> Result<[u8; N], CoreError> {
+    let bytes = BASE64
+        .decode(value)
+        .map_err(|_| CoreError::VaultCorrupt(message.into()))?;
+    if bytes.len() != N {
+        return Err(CoreError::VaultCorrupt(message.into()));
+    }
+    let mut output = [0u8; N];
+    output.copy_from_slice(&bytes);
+    Ok(output)
+}
+
+fn decode_wrapped(value: &str, message: &str) -> Result<Vec<u8>, CoreError> {
+    let bytes = BASE64
+        .decode(value)
+        .map_err(|_| CoreError::VaultCorrupt(message.into()))?;
+    if bytes.len() != KEY_LEN + GCM_TAG_LEN {
+        return Err(CoreError::VaultCorrupt(message.into()));
+    }
+    Ok(bytes)
 }
 
 fn validate_loaded_accounts(accounts: Vec<Account>) -> Result<Vec<Account>, CoreError> {
@@ -719,6 +1493,128 @@ fn read_vault_bytes(path: &Path) -> Result<Vec<u8>, CoreError> {
     Ok(data)
 }
 
+fn unwrap_recovery_slot(
+    material: &RecoverySlotMaterial,
+    canonical_code: &str,
+    auth_message: &str,
+) -> Result<Zeroizing<[u8; KEY_LEN]>, CoreError> {
+    let recovery_password_key = derive_key(canonical_code, &material.salt, material.kdf)?;
+    let unwrapped = decrypt_bytes(
+        &recovery_password_key,
+        &material.nonce,
+        &material.wrapped_key,
+        &aad_recovery(&material.salt, material.kdf),
+        auth_message,
+    )?;
+    if unwrapped.len() != KEY_LEN {
+        return Err(CoreError::VaultCorrupt(
+            "The recovery key data is damaged".into(),
+        ));
+    }
+    let mut data_key = Zeroizing::new([0u8; KEY_LEN]);
+    data_key.copy_from_slice(&unwrapped);
+    Ok(data_key)
+}
+
+/// Encrypts accounts into a v2 backup envelope with a passphrase slot and a
+/// one-time recovery code that can also open the backup.
+pub fn encrypt_accounts_with_recovery(
+    accounts: &[Account],
+    password: &str,
+    kdf: KdfConfig,
+) -> Result<(Vec<u8>, String), CoreError> {
+    validation::validate_password(password)?;
+    let data = VaultPayload { accounts };
+    let plaintext = Zeroizing::new(
+        serde_json::to_vec(&data)
+            .map_err(|_| CoreError::Storage("Failed to serialize backup data".into()))?,
+    );
+    let data_key = Zeroizing::new(random_bytes::<KEY_LEN>());
+    let salt = generate_salt();
+    let wrap_key = derive_key(password, &salt, kdf)?;
+    let passphrase_nonce = random_bytes::<NONCE_LEN>();
+    let wrapped_data_key = encrypt_bytes(
+        &wrap_key,
+        &passphrase_nonce,
+        &data_key[..],
+        &aad_passphrase(&salt, kdf),
+    )?;
+    let recovery_code = recovery_key::generate();
+    let recovery = build_recovery_slot(&data_key, &recovery_code, kdf)?;
+    let payload_nonce = random_bytes::<NONCE_LEN>();
+    let ciphertext = encrypt_bytes(&data_key, &payload_nonce, &plaintext, &aad_payload())?;
+    let envelope = VaultEnvelope {
+        format: VAULT_FORMAT.to_string(),
+        version: VAULT_VERSION,
+        kdf: EnvelopeKdf {
+            algorithm: KDF_ALGORITHM.to_string(),
+            salt: BASE64.encode(&salt),
+            memory_kib: kdf.memory_kib,
+            iterations: kdf.iterations,
+            parallelism: kdf.parallelism,
+        },
+        key_slots: Some(EnvelopeKeySlots {
+            passphrase: EnvelopeWrappedKey {
+                nonce: BASE64.encode(passphrase_nonce),
+                wrapped_key: BASE64.encode(&wrapped_data_key),
+            },
+            security: None,
+            recovery: Some(EnvelopeRecoverySlot {
+                nonce: BASE64.encode(recovery.nonce),
+                wrapped_key: BASE64.encode(&recovery.wrapped_key),
+                salt: BASE64.encode(&recovery.salt),
+                memory_kib: recovery.kdf.memory_kib,
+                iterations: recovery.kdf.iterations,
+                parallelism: recovery.kdf.parallelism,
+            }),
+        }),
+        nonce: BASE64.encode(payload_nonce),
+        ciphertext: BASE64.encode(ciphertext),
+    };
+    let bytes = serde_json::to_vec(&envelope)
+        .map_err(|_| CoreError::Crypto("Failed to serialize encrypted data".into()))?;
+    Ok((bytes, recovery_code))
+}
+
+/// Opens a v2 backup with its recovery code instead of the passphrase.
+pub fn decrypt_accounts_with_recovery_code(
+    data: &[u8],
+    recovery_code: &str,
+) -> Result<Vec<Account>, CoreError> {
+    let code_guard = Zeroizing::new(recovery_code.to_string());
+    let canonical = recovery_key::canonical(&code_guard)?;
+    let envelope = parse_envelope(data)?;
+    if envelope.version != VAULT_VERSION {
+        return Err(CoreError::InvalidInput(
+            "This backup has no recovery code set up".into(),
+        ));
+    }
+    let slots = envelope
+        .key_slots
+        .as_ref()
+        .ok_or_else(|| CoreError::VaultCorrupt("The backup key slots are missing".into()))?;
+    let slot = slots
+        .recovery
+        .as_ref()
+        .ok_or_else(|| CoreError::InvalidInput("This backup has no recovery code set up".into()))?;
+    let material = parse_recovery_slot(slot)?;
+    let data_key = unwrap_recovery_slot(&material, &canonical, "The recovery code is not right")?;
+    let nonce = decode_fixed::<NONCE_LEN>(&envelope.nonce, "The backup nonce is damaged")?;
+    let ciphertext = BASE64
+        .decode(&envelope.ciphertext)
+        .map_err(|_| CoreError::VaultCorrupt("The backup data is damaged".into()))?;
+    let plaintext = decrypt_bytes(
+        &data_key,
+        &nonce,
+        &ciphertext,
+        &aad_payload(),
+        "Incorrect recovery code or damaged backup data",
+    )?;
+    let vault_data: VaultData = serde_json::from_slice(&plaintext)
+        .map_err(|_| CoreError::VaultCorrupt("The backup contents are damaged".into()))?;
+    validate_loaded_accounts(vault_data.accounts)
+}
+
 /// Encrypts an account list into a standalone AltHive backup envelope.
 pub fn encrypt_accounts_with_password(
     accounts: &[Account],
@@ -733,7 +1629,24 @@ pub fn encrypt_accounts_with_password(
     );
     let salt = generate_salt();
     let key = derive_key(password, &salt, kdf)?;
-    encrypt_with_key(&plaintext, &key, &salt, kdf)
+    let nonce = random_bytes::<NONCE_LEN>();
+    let ciphertext = encrypt_bytes(&key, &nonce, &plaintext, &legacy_aad(&salt, kdf))?;
+    let envelope = VaultEnvelope {
+        format: VAULT_FORMAT.to_string(),
+        version: LEGACY_VAULT_VERSION,
+        kdf: EnvelopeKdf {
+            algorithm: KDF_ALGORITHM.to_string(),
+            salt: BASE64.encode(&salt),
+            memory_kib: kdf.memory_kib,
+            iterations: kdf.iterations,
+            parallelism: kdf.parallelism,
+        },
+        key_slots: None,
+        nonce: BASE64.encode(nonce),
+        ciphertext: BASE64.encode(ciphertext),
+    };
+    serde_json::to_vec(&envelope)
+        .map_err(|_| CoreError::Crypto("Failed to serialize encrypted data".into()))
 }
 
 /// Decrypts an AltHive vault or backup envelope with a password.
@@ -741,10 +1654,73 @@ pub fn decrypt_accounts_with_password(
     data: &[u8],
     password: &str,
 ) -> Result<Vec<Account>, CoreError> {
-    let opened = decrypt_envelope(data, password)?;
-    let data: VaultData = serde_json::from_slice(&opened.plaintext)
-        .map_err(|_| CoreError::VaultCorrupt("The backup contents are damaged".into()))?;
-    validate_loaded_accounts(data.accounts)
+    let envelope = parse_envelope(data)?;
+    let kdf = parse_envelope_kdf(&envelope)?;
+    let salt = decode_envelope_salt(&envelope.kdf.salt)?;
+    match envelope.version {
+        LEGACY_VAULT_VERSION => {
+            let nonce = decode_fixed::<NONCE_LEN>(&envelope.nonce, "The backup nonce is damaged")?;
+            let ciphertext = BASE64
+                .decode(&envelope.ciphertext)
+                .map_err(|_| CoreError::VaultCorrupt("The backup data is damaged".into()))?;
+            let key = derive_key(password, &salt, kdf)?;
+            let plaintext = decrypt_bytes(
+                &key,
+                &nonce,
+                &ciphertext,
+                &legacy_aad(&salt, kdf),
+                "Incorrect password or damaged backup data",
+            )?;
+            let vault_data: VaultData = serde_json::from_slice(&plaintext)
+                .map_err(|_| CoreError::VaultCorrupt("The backup contents are damaged".into()))?;
+            validate_loaded_accounts(vault_data.accounts)
+        }
+        VAULT_VERSION => {
+            let slots = envelope.key_slots.as_ref().ok_or_else(|| {
+                CoreError::VaultCorrupt("The backup key slots are missing".into())
+            })?;
+            let wrap_key = derive_key(password, &salt, kdf)?;
+            let passphrase_nonce = decode_fixed::<NONCE_LEN>(
+                &slots.passphrase.nonce,
+                "The backup key data is damaged",
+            )?;
+            let passphrase_wrapped = decode_wrapped(
+                &slots.passphrase.wrapped_key,
+                "The backup key data is damaged",
+            )?;
+            let unwrapped = decrypt_bytes(
+                &wrap_key,
+                &passphrase_nonce,
+                &passphrase_wrapped,
+                &aad_passphrase(&salt, kdf),
+                "Incorrect password or damaged backup data",
+            )?;
+            if unwrapped.len() != KEY_LEN {
+                return Err(CoreError::VaultCorrupt(
+                    "The backup key data is damaged".into(),
+                ));
+            }
+            let mut data_key = Zeroizing::new([0u8; KEY_LEN]);
+            data_key.copy_from_slice(&unwrapped);
+            let nonce = decode_fixed::<NONCE_LEN>(&envelope.nonce, "The backup nonce is damaged")?;
+            let ciphertext = BASE64
+                .decode(&envelope.ciphertext)
+                .map_err(|_| CoreError::VaultCorrupt("The backup data is damaged".into()))?;
+            let plaintext = decrypt_bytes(
+                &data_key,
+                &nonce,
+                &ciphertext,
+                &aad_payload(),
+                "Incorrect password or damaged backup data",
+            )?;
+            let vault_data: VaultData = serde_json::from_slice(&plaintext)
+                .map_err(|_| CoreError::VaultCorrupt("The backup contents are damaged".into()))?;
+            validate_loaded_accounts(vault_data.accounts)
+        }
+        other => Err(CoreError::Unsupported(format!(
+            "Unsupported vault version {other}"
+        ))),
+    }
 }
 
 /// Reads the KDF settings from a vault envelope header without a password.
@@ -799,6 +1775,23 @@ mod tests {
             token.to_string(),
         )
         .expect("synthetic account")
+    }
+
+    fn sample_answers() -> Vec<SecurityAnswer> {
+        vec![
+            SecurityAnswer {
+                question_id: "first_pet".into(),
+                answer: "  Rex ".into(),
+            },
+            SecurityAnswer {
+                question_id: "first_job".into(),
+                answer: "Bakery".into(),
+            },
+            SecurityAnswer {
+                question_id: "favorite_food".into(),
+                answer: "Pizza".into(),
+            },
+        ]
     }
 
     #[test]
@@ -884,6 +1877,173 @@ mod tests {
     }
 
     #[test]
+    fn security_questions_allow_passphrase_reset() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vault.json");
+        let password = "strong-password-1";
+        let mut vault = Vault::create_with_config(&path, password, cheap_kdf()).unwrap();
+        vault
+            .upsert_validated(synthetic_account(1, "First", "synthetic-token-111"))
+            .unwrap();
+
+        assert!(!recovery_status(&path).unwrap().configured);
+        let error = vault
+            .set_security_questions("wrong-password-2", &sample_answers())
+            .unwrap_err();
+        assert!(matches!(error, CoreError::VaultAuthFailed(_)));
+
+        vault
+            .set_security_questions(password, &sample_answers())
+            .unwrap();
+        let status = recovery_status(&path).unwrap();
+        assert!(status.configured);
+        assert_eq!(
+            status.question_ids,
+            vec!["favorite_food", "first_job", "first_pet"]
+        );
+        // Answers must never appear in the envelope.
+        let raw = fs::read_to_string(&path).unwrap();
+        assert!(!raw.contains("Rex"));
+        assert!(!raw.contains("Bakery"));
+
+        let wrong_answers = vec![
+            SecurityAnswer {
+                question_id: "first_pet".into(),
+                answer: "Spot".into(),
+            },
+            SecurityAnswer {
+                question_id: "first_job".into(),
+                answer: "Bakery".into(),
+            },
+            SecurityAnswer {
+                question_id: "favorite_food".into(),
+                answer: "Pizza".into(),
+            },
+        ];
+        let error = reset_with_security_answers(&path, &wrong_answers, "new-strong-password-2")
+            .unwrap_err();
+        assert!(matches!(error, CoreError::VaultAuthFailed(_)));
+
+        let missing = vec![SecurityAnswer {
+            question_id: "first_pet".into(),
+            answer: "Rex".into(),
+        }];
+        assert!(matches!(
+            reset_with_security_answers(&path, &missing, "new-strong-password-2"),
+            Err(CoreError::InvalidInput(_))
+        ));
+
+        // Order, case, and spacing of the answers do not matter.
+        let reordered = vec![
+            SecurityAnswer {
+                question_id: "favorite_food".into(),
+                answer: "  pizza ".into(),
+            },
+            SecurityAnswer {
+                question_id: "first_pet".into(),
+                answer: "REX".into(),
+            },
+            SecurityAnswer {
+                question_id: "first_job".into(),
+                answer: "bakery".into(),
+            },
+        ];
+        let reset =
+            reset_with_security_answers(&path, &reordered, "new-strong-password-2").unwrap();
+        assert_eq!(reset.accounts().len(), 1);
+
+        assert!(matches!(
+            Vault::open(&path, password),
+            Err(CoreError::VaultAuthFailed(_))
+        ));
+        let reopened = Vault::open(&path, "new-strong-password-2").unwrap();
+        assert_eq!(reopened.accounts().len(), 1);
+        assert_eq!(reopened.accounts()[0].security_token, "synthetic-token-111");
+
+        // The questions stay valid after the reset and after a passphrase change.
+        let mut reopened = reopened;
+        reopened
+            .change_passphrase("new-strong-password-2", Some("another-strong-password-3"))
+            .unwrap();
+        assert!(recovery_status(&path).unwrap().configured);
+        reset_with_security_answers(&path, &sample_answers(), "final-strong-password-4").unwrap();
+        assert!(Vault::open(&path, "final-strong-password-4").is_ok());
+    }
+
+    #[test]
+    fn reset_without_questions_is_rejected() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vault.json");
+        Vault::create_with_config(&path, "strong-password-1", cheap_kdf()).unwrap();
+        assert!(!recovery_status(&path).unwrap().configured);
+        let error = reset_with_security_answers(&path, &sample_answers(), "new-strong-password-2")
+            .unwrap_err();
+        assert!(matches!(error, CoreError::InvalidInput(_)));
+    }
+
+    #[test]
+    fn wrong_current_password_cannot_replace_security_questions() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vault.json");
+        let mut vault = Vault::create_with_config(&path, "strong-password-1", cheap_kdf()).unwrap();
+        vault
+            .set_security_questions("strong-password-1", &sample_answers())
+            .unwrap();
+        let replacement = vec![
+            SecurityAnswer {
+                question_id: "first_car".into(),
+                answer: "Civic".into(),
+            },
+            SecurityAnswer {
+                question_id: "favorite_book".into(),
+                answer: "Dune".into(),
+            },
+            SecurityAnswer {
+                question_id: "childhood_street".into(),
+                answer: "Elm".into(),
+            },
+        ];
+        assert!(matches!(
+            vault.set_security_questions("wrong-password-2", &replacement),
+            Err(CoreError::VaultAuthFailed(_))
+        ));
+        // Original answers still work.
+        reset_with_security_answers(&path, &sample_answers(), "new-strong-password-2").unwrap();
+    }
+
+    #[test]
+    fn legacy_v1_vault_opens_and_upgrades_on_next_save() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vault.json");
+        let password = "strong-password-1";
+
+        // A v1 vault has no key slots; the passphrase key encrypts the payload.
+        let accounts = vec![synthetic_account(11, "Legacy", "synthetic-token-111")];
+        let legacy = encrypt_accounts_with_password(&accounts, password, cheap_kdf()).unwrap();
+        fs::write(&path, legacy).unwrap();
+        assert!(decrypt_accounts_with_password(&fs::read(&path).unwrap(), password).is_ok());
+
+        let mut vault = Vault::open(&path, password).unwrap();
+        assert_eq!(vault.accounts().len(), 1);
+        assert!(!recovery_status(&path).unwrap().configured);
+        // Saving rewrites the envelope in the current format.
+        vault
+            .upsert_validated(synthetic_account(12, "Second", "synthetic-token-222"))
+            .unwrap();
+
+        let upgraded: serde_json::Value =
+            serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(upgraded["version"], serde_json::Value::from(VAULT_VERSION));
+        assert!(upgraded["keySlots"]["passphrase"].is_object());
+        let reopened = Vault::open(&path, password).unwrap();
+        assert_eq!(reopened.accounts().len(), 2);
+        assert!(matches!(
+            Vault::open(&path, "wrong-password-2"),
+            Err(CoreError::VaultAuthFailed(_))
+        ));
+    }
+
+    #[test]
     fn create_add_reopen_roundtrip_and_ciphertext_hides_token() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("vault.json");
@@ -942,6 +2102,25 @@ mod tests {
     }
 
     #[test]
+    fn tampered_security_questions_are_rejected() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vault.json");
+        let mut vault = Vault::create_with_config(&path, "strong-password-1", cheap_kdf()).unwrap();
+        vault
+            .set_security_questions("strong-password-1", &sample_answers())
+            .unwrap();
+
+        let mut envelope: serde_json::Value =
+            serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        envelope["keySlots"]["security"]["questionIds"] = serde_json::json!(["unknown"]);
+        fs::write(&path, serde_json::to_vec(&envelope).unwrap()).unwrap();
+        assert!(matches!(
+            Vault::open(&path, "strong-password-1"),
+            Err(CoreError::VaultCorrupt(_))
+        ));
+    }
+
+    #[test]
     fn recovery_uses_backup_and_preserves_it_on_next_save() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("vault.json");
@@ -970,6 +2149,8 @@ mod tests {
                     alias: Some("Recovered".into()),
                     description: None,
                     group: None,
+                    tags: None,
+                    fields: None,
                 },
             )
             .unwrap();
@@ -996,6 +2177,8 @@ mod tests {
                     alias: Some("Main".into()),
                     description: Some("note".into()),
                     group: Some("Farm".into()),
+                    tags: None,
+                    fields: None,
                 },
             )
             .unwrap();
@@ -1026,6 +2209,8 @@ mod tests {
                 alias: Some("x".repeat(100)),
                 description: None,
                 group: None,
+                tags: None,
+                fields: None,
             },
         );
         assert!(matches!(rejected, Err(CoreError::InvalidInput(_))));
@@ -1124,5 +2309,149 @@ mod tests {
         let reopened = Vault::open(&path, "strong-password-1").unwrap();
         assert_eq!(reopened.find(42).unwrap().browser_tracker_id, tracker);
         assert_eq!(reopened.find(42).unwrap().last_used_at, Some(timestamp));
+    }
+
+    #[test]
+    fn tampered_recovery_slot_is_rejected() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vault.json");
+        let (_vault, code) =
+            Vault::create_with_recovery_code(&path, "strong-password-1", cheap_kdf()).unwrap();
+
+        let mut envelope: serde_json::Value =
+            serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        let original = envelope["keySlots"]["recovery"]["wrappedKey"].clone();
+        envelope["keySlots"]["recovery"]["wrappedKey"] = serde_json::json!("AAAA");
+        fs::write(&path, serde_json::to_vec(&envelope).unwrap()).unwrap();
+        assert!(matches!(
+            reset_with_recovery_key(&path, &code, "new-strong-password-2"),
+            Err(CoreError::VaultCorrupt(_))
+        ));
+
+        envelope["keySlots"]["recovery"]["wrappedKey"] = original;
+        envelope["keySlots"]["recovery"]["salt"] = serde_json::json!("AAAA");
+        fs::write(&path, serde_json::to_vec(&envelope).unwrap()).unwrap();
+        assert!(matches!(
+            reset_with_recovery_key(&path, &code, "new-strong-password-2"),
+            Err(CoreError::VaultCorrupt(_))
+        ));
+    }
+
+    #[test]
+    fn backup_export_keeps_recovery_ability_and_restores_backup_flow() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vault.json");
+        let password = "strong-password-1";
+        let (mut vault, code) =
+            Vault::create_with_recovery_code(&path, password, cheap_kdf()).unwrap();
+        vault
+            .upsert_validated(synthetic_account(1, "First", "synthetic-token-111"))
+            .unwrap();
+
+        let backup_bytes = vault.export_backup_bytes().unwrap();
+        let by_password = decrypt_accounts_with_password(&backup_bytes, password).unwrap();
+        assert_eq!(by_password.len(), 1);
+        let by_recovery = decrypt_accounts_with_recovery_code(&backup_bytes, &code).unwrap();
+        assert_eq!(by_recovery.len(), 1);
+        assert!(decrypt_accounts_with_recovery_code(
+            &backup_bytes,
+            "AAAA-BBBB-CCCC-DDDD-EEEE-FFFF-GGGG-HHHH"
+        )
+        .is_err());
+
+        // Corrupt the primary vault, then recover from `.bak`; the broken file is kept aside.
+        vault
+            .upsert_validated(synthetic_account(2, "Second", "synthetic-token-222"))
+            .unwrap();
+        fs::write(&path, b"not a vault").unwrap();
+        let recovered = Vault::recover_from_backup(&path, password).unwrap();
+        assert_eq!(recovered.accounts().len(), 1);
+        assert!(Vault::open(&path, password).is_ok());
+        let aside: Vec<_> = fs::read_dir(dir.path())
+            .unwrap()
+            .flatten()
+            .filter(|entry| {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("vault.corrupt-")
+            })
+            .collect();
+        assert_eq!(aside.len(), 1);
+        assert_eq!(fs::read(aside[0].path()).unwrap(), b"not a vault");
+        assert!(Vault::recover_from_backup(&dir.path().join("missing.json"), password).is_err());
+    }
+
+    #[test]
+    fn recovery_key_resets_passphrase_and_can_be_regenerated() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vault.json");
+        let password = "strong-password-1";
+        let (mut vault, code) =
+            Vault::create_with_recovery_code(&path, password, cheap_kdf()).unwrap();
+        vault
+            .upsert_validated(synthetic_account(1, "First", "synthetic-token-111"))
+            .unwrap();
+        let status = recovery_status(&path).unwrap();
+        assert!(status.recovery_key_configured);
+        assert!(!status.configured);
+        // The code is never stored in the envelope.
+        let raw = fs::read_to_string(&path).unwrap();
+        assert!(!raw.contains(&code.replace('-', "")));
+
+        let wrong = reset_with_recovery_key(
+            &path,
+            "AAAA-BBBB-CCCC-DDDD-EEEE-FFFF-GGGG-HHHH",
+            "new-strong-password-2",
+        )
+        .unwrap_err();
+        assert!(matches!(
+            wrong,
+            CoreError::VaultAuthFailed(_) | CoreError::InvalidInput(_)
+        ));
+
+        // Case and dashes do not matter.
+        let reset =
+            reset_with_recovery_key(&path, &code.to_lowercase(), "new-strong-password-2").unwrap();
+        assert_eq!(reset.accounts().len(), 1);
+        assert!(Vault::open(&path, "new-strong-password-2").is_ok());
+        assert!(Vault::open(&path, password).is_err());
+
+        let mut opened = Vault::open(&path, "new-strong-password-2").unwrap();
+        let new_code = opened
+            .regenerate_recovery_code("new-strong-password-2")
+            .unwrap();
+        assert!(recovery_key::is_valid(&new_code));
+        assert!(opened.regenerate_recovery_code(password).is_err());
+        assert!(reset_with_recovery_key(&path, &code, "another-password-3").is_err());
+        let _ = reset_with_recovery_key(&path, &new_code, "another-password-3").unwrap();
+    }
+
+    #[test]
+    fn bulk_tag_limit_leaves_vault_unchanged() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vault.json");
+        let mut vault = Vault::create_with_config(&path, "strong-password-1", cheap_kdf()).unwrap();
+        let tags: Vec<String> = (0..validation::MAX_TAGS)
+            .map(|index| format!("tag{index}"))
+            .collect();
+        for id in [1, 2] {
+            let mut account = synthetic_account(id, "User", &format!("synthetic-token-{id}"));
+            account.tags = tags.clone();
+            vault.upsert_validated(account).unwrap();
+        }
+
+        let error = vault
+            .bulk_update_accounts(&[1, 2], Some("Farm"), Some("extra"), None)
+            .unwrap_err();
+        assert!(matches!(error, CoreError::InvalidInput(_)));
+        assert!(vault
+            .accounts()
+            .iter()
+            .all(|account| account.group == "Default"));
+        assert!(vault
+            .accounts()
+            .iter()
+            .all(|account| account.tags.len() == validation::MAX_TAGS));
     }
 }

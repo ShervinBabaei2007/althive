@@ -10,6 +10,8 @@ use crate::roblox::GameSummary;
 pub const MAX_FAVORITES: usize = 100;
 pub const MAX_RECENT_GAMES: usize = 12;
 pub const MAX_SAVED_PLACES: usize = 20;
+pub const MAX_FAVORITE_SERVERS: usize = 50;
+pub const MAX_LAST_SERVERS: usize = 500;
 const MAX_GAME_NAME_CHARS: usize = 200;
 const MAX_ICON_DATA_URL_LEN: usize = 512 * 1024;
 
@@ -88,12 +90,73 @@ impl SavedPlace {
     }
 }
 
+/// A pinned public server; only public identifiers are stored.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FavoriteServer {
+    pub place_id: i64,
+    pub job_id: String,
+    #[serde(default)]
+    pub name: String,
+}
+
+impl FavoriteServer {
+    pub fn new(place_id: i64, job_id: &str, name: &str) -> Result<Self, CoreError> {
+        let place_id = crate::validation::validate_place_id(place_id)?;
+        let job_id = crate::validation::normalize_job_id(job_id)?;
+        let name: String = name
+            .trim()
+            .chars()
+            .filter(|character| !character.is_control())
+            .take(MAX_GAME_NAME_CHARS)
+            .collect();
+        Ok(Self {
+            place_id,
+            job_id,
+            name: name.trim().to_string(),
+        })
+    }
+}
+
+/// The last public server joined by one account, so it can be rejoined in one click.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LastServer {
+    pub user_id: i64,
+    pub place_id: i64,
+    pub job_id: String,
+    #[serde(default)]
+    pub name: String,
+}
+
+impl LastServer {
+    pub fn new(user_id: i64, place_id: i64, job_id: &str, name: &str) -> Result<Self, CoreError> {
+        let user_id = crate::validation::validate_user_id(user_id)?;
+        let place_id = crate::validation::validate_place_id(place_id)?;
+        let job_id = crate::validation::normalize_job_id(job_id)?;
+        let name: String = name
+            .trim()
+            .chars()
+            .filter(|character| !character.is_control())
+            .take(MAX_GAME_NAME_CHARS)
+            .collect();
+        Ok(Self {
+            user_id,
+            place_id,
+            job_id,
+            name: name.trim().to_string(),
+        })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase", default)]
 pub struct GameLibraryData {
     pub favorites: Vec<LibraryGame>,
     pub recent: Vec<LibraryGame>,
     pub saved_places: Vec<SavedPlace>,
+    pub favorite_servers: Vec<FavoriteServer>,
+    pub last_servers: Vec<LastServer>,
 }
 
 pub struct GameLibrary {
@@ -175,6 +238,59 @@ impl GameLibrary {
         self.save()
     }
 
+    /// Adds or removes a pinned public server for a game.
+    pub fn toggle_favorite_server(
+        &mut self,
+        place_id: i64,
+        job_id: &str,
+        name: &str,
+    ) -> Result<bool, CoreError> {
+        let server = FavoriteServer::new(place_id, job_id, name)?;
+        if let Some(index) = self.data.favorite_servers.iter().position(|candidate| {
+            candidate.place_id == server.place_id && candidate.job_id == server.job_id
+        }) {
+            self.data.favorite_servers.remove(index);
+            self.save()?;
+            return Ok(false);
+        }
+        if self.data.favorite_servers.len() >= MAX_FAVORITE_SERVERS {
+            return Err(CoreError::TooLarge(format!(
+                "Favorite servers are limited to {MAX_FAVORITE_SERVERS}"
+            )));
+        }
+        self.data.favorite_servers.insert(0, server);
+        self.save()?;
+        Ok(true)
+    }
+
+    pub fn remove_favorite_server(&mut self, place_id: i64, job_id: &str) -> Result<(), CoreError> {
+        let before = self.data.favorite_servers.len();
+        self.data
+            .favorite_servers
+            .retain(|server| server.place_id != place_id || server.job_id != job_id);
+        if self.data.favorite_servers.len() == before {
+            return Ok(());
+        }
+        self.save()
+    }
+
+    /// Remembers the last server each account joined; one entry per account.
+    pub fn record_last_server(
+        &mut self,
+        user_id: i64,
+        place_id: i64,
+        job_id: &str,
+        name: &str,
+    ) -> Result<(), CoreError> {
+        let entry = LastServer::new(user_id, place_id, job_id, name)?;
+        self.data
+            .last_servers
+            .retain(|candidate| candidate.user_id != entry.user_id);
+        self.data.last_servers.insert(0, entry);
+        self.data.last_servers.truncate(MAX_LAST_SERVERS);
+        self.save()
+    }
+
     pub fn remove_saved_place(&mut self, place_id: i64) -> Result<(), CoreError> {
         let before = self.data.saved_places.len();
         self.data
@@ -233,10 +349,39 @@ fn read_library(path: &Path) -> Result<GameLibraryData, CoreError> {
         .take(MAX_SAVED_PLACES)
         .collect();
 
+    let mut seen_servers = std::collections::HashSet::new();
+    let favorite_servers = raw
+        .favorite_servers
+        .into_iter()
+        .filter_map(|server| {
+            FavoriteServer::new(server.place_id, &server.job_id, &server.name).ok()
+        })
+        .filter(|server| seen_servers.insert((server.place_id, server.job_id.clone())))
+        .take(MAX_FAVORITE_SERVERS)
+        .collect();
+    let mut seen_last = std::collections::HashSet::new();
+    let last_servers = raw
+        .last_servers
+        .into_iter()
+        .filter_map(|server| {
+            LastServer::new(
+                server.user_id,
+                server.place_id,
+                &server.job_id,
+                &server.name,
+            )
+            .ok()
+        })
+        .filter(|server| seen_last.insert(server.user_id))
+        .take(MAX_LAST_SERVERS)
+        .collect();
+
     Ok(GameLibraryData {
         favorites,
         recent,
         saved_places,
+        favorite_servers,
+        last_servers,
     })
 }
 
@@ -411,6 +556,48 @@ mod tests {
         let sanitized = GameLibrary::load(&path).unwrap();
         assert_eq!(sanitized.data().favorites.len(), 1);
         assert_eq!(sanitized.data().favorites[0].universe_id, 7);
+    }
+
+    #[test]
+    fn favorite_and_last_servers_are_saved_and_bounded() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("library.json");
+        let mut library = GameLibrary::load(&path).unwrap();
+
+        assert!(library
+            .toggle_favorite_server(10, "job-abc_1", "Main")
+            .unwrap());
+        assert!(!library
+            .toggle_favorite_server(10, "job-abc_1", "Main")
+            .unwrap());
+        assert!(library.toggle_favorite_server(10, "job-abc_2", "").unwrap());
+        assert_eq!(library.data().favorite_servers.len(), 1);
+
+        library
+            .record_last_server(7, 10, "job-abc_1", "Game")
+            .unwrap();
+        library
+            .record_last_server(7, 10, "job-abc_2", "Game")
+            .unwrap();
+        library
+            .record_last_server(8, 20, "job-xyz", "Other")
+            .unwrap();
+        assert_eq!(library.data().last_servers.len(), 2);
+        assert_eq!(library.data().last_servers[0].user_id, 8);
+        let latest_for_seven = library
+            .data()
+            .last_servers
+            .iter()
+            .find(|entry| entry.user_id == 7)
+            .unwrap();
+        assert_eq!(latest_for_seven.job_id, "job-abc_2");
+
+        assert!(FavoriteServer::new(0, "job", "").is_err());
+        assert!(FavoriteServer::new(1, "bad job", "").is_err());
+
+        let reloaded = GameLibrary::load(&path).unwrap();
+        assert_eq!(reloaded.data().favorite_servers.len(), 1);
+        assert_eq!(reloaded.data().last_servers.len(), 2);
     }
 
     #[test]

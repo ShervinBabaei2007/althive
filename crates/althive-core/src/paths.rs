@@ -44,6 +44,10 @@ impl AppPaths {
     pub fn library_path(&self) -> PathBuf {
         self.data_dir.join("library.json")
     }
+
+    pub fn activity_log_path(&self) -> PathBuf {
+        self.data_dir.join("activity.json")
+    }
 }
 
 fn env_path(name: &str) -> Option<PathBuf> {
