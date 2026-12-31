@@ -29,7 +29,7 @@ AltHive intentionally does **not** include botting or auto-rejoin, script execut
 
 ![AltHive lock screen](docs/screenshots/lock.png)
 
-*Home puts the three things people do most in front of you: play, add an account, or bring a running game window to the front.*
+*Home shows who is online, your four most recent accounts, recent games, and one-click Play again, with a View all button when you have more than four accounts.*
 
 ![AltHive home](docs/screenshots/home.png)
 
@@ -86,7 +86,7 @@ npm run tauri dev        # development with hot reload
 
 # First run
 
-1. Create a vault passphrase of at least 12 characters or four words. AltHive checks it against a local common-password list and shows a strength meter. Write it down: without it or a backup, the vault cannot be opened.
+1. Create a vault passphrase of at least 12 characters or four words. AltHive checks it against a local common-password list and shows a strength meter. Write it down. AltHive then shows a one-time recovery code to save, followed by three security questions, so you can reset a forgotten passphrase later. You can make a new recovery code any time in **Safety and privacy**.
 2. Add accounts. Choose **Open in Roblox** to play with the account already signed in on this computer (no key needed), or **Add for later with an account key** and paste your `.ROBLOSECURITY` value.
 3. Press **Play** on any account, or use **Play again** to repeat your last game and account.
 
@@ -94,12 +94,16 @@ npm run tauri dev        # development with hot reload
 
 | Feature | Description | Where |
 | :--- | :--- | :--- |
-| Encrypted vault | Argon2id (64 MiB, 3 passes) plus AES-256-GCM, owner-only file permissions, atomic writes, and `.bak` recovery | Created on first run |
-| Account organization | Aliases, groups, descriptions, search, and group filter | My accounts |
+| Encrypted vault | Argon2id (64 MiB, 3 passes) plus AES-256-GCM, owner-only file permissions, atomic writes, `.bak` recovery, and key slots for passphrase, security-question, or recovery-code unlock | Created on first run |
+| Passphrase reset | Answer three bank-style security questions or type your saved recovery code from the lock screen's **Forgot passphrase?** button, then set a new passphrase | Lock screen, Safety and privacy |
+| Recovery code | A one-time offline code shown after vault creation and when you make a new one in Safety and privacy; works without security answers | Lock screen, Safety and privacy |
+| Account organization | Aliases, groups, descriptions, tags with a tag filter, safe custom fields, avatars (cached with a clear button), bulk actions (check, move group, add/remove tag, remove), search, and group filter | My accounts |
 | Session checks | Validates account keys against Roblox and reports Ready to play, Login expired, or Not checked yet | My accounts → Check all accounts |
+| Presence | Shows Offline, Online, In a game, or In Studio for each account, refreshed every 30 seconds from Roblox's public presence API | My accounts, Home |
+| Disconnect notices | Bell icon in the top bar lists accounts that were online and then went offline during this session, with time and unread count | Top bar |
 | Staleness hints | Shows when an account was last played and flags accounts untouched for 20+ days | My accounts |
-| Encrypted backups | Password-protected export and import with merge or replace; imports legacy `AccountData.json` | Save a copy |
-| Games and servers | Search Roblox, browse public servers, join a server or a private-server link | Play games |
+| Encrypted backups | Password-protected export with a recovery code and import preview with per-account selection and merge or replace; optional automatic encrypted backups to a folder you choose with a keep limit; imports legacy `AccountData.json` | Save a copy |
+| Games and servers | Search Roblox, browse and favorite public servers, play again on the last server while it still exists, join any public server by ID, or paste a private-server link or code (always visible in the play sheet) | Play games, play sheet |
 | Favorites and recents | Pin favorite games; keeps a capped recent-games list | Play games |
 | Play again | Remembers your last game and account (identifiers only) and replays it in one click | Home |
 | Open in Roblox | Opens a game in the installed Roblox app or website with the signed-in account; no key needed | Home, Play games |
@@ -109,8 +113,13 @@ npm run tauri dev        # development with hot reload
 | Low-end mode (Windows) | Writes Fast Flags from Roblox's public allowlist to lower graphics, memory, and GPU heat | Settings |
 | Auto-lock | Locks after 5, 15, or 30 idle minutes, or when minimized | Safety and privacy |
 | Update check (optional) | Asks GitHub for the newest version at start; nothing else is sent anywhere | Settings |
-| Simple mode | On by default; hides technical details until you turn it off | Settings |
-| Themes and languages | Dark, light, and system themes; reduced motion; English and German | Settings |
+| Auto clicker (Windows) | Turn on or off with the button or the global hotkey (`Ctrl+Alt+C` by default); clicks the center of every open Roblox window, a chosen point inside each window, the screen center, or a fixed screen point, without bringing any window to the front. An optional timer stops it by itself, and a small on-screen pill shows when it is on. Settings shows the hotkey as large key caps in three steps | Settings |
+| Keyboard shortcuts | Customize every shortcut in **Settings → Keyboard Shortcuts**: jump (`Ctrl/Cmd+K`), search accounts (`Ctrl/Cmd+F`), lock (`Ctrl/Cmd+L`), shortcut list (`?`), and the global auto clicker key (`Ctrl+Alt+C`). The shortcut list also opens from the sidebar | Settings, sidebar |
+| Activity log | Newest 100 non-secret events; copy or clear from Help and info | Help and info |
+| Appearance options | Accent presets, compact density, large text, and high contrast | Settings |
+| Simple mode | On by default; hides optional notes fields and raw diagnostics until you turn it off | Settings |
+| Themes and languages | Dark, light, and system themes; reduced motion; English, German, Spanish, Portuguese, and French (per-language files with key parity tests; Spanish, Portuguese, and French are machine-translated) | Settings |
+| Desktop extras | Optional tray icon with a menu to open AltHive or lock the vault, start minimized, clear clipboard after saving a key, and corrupt-vault recovery from the backup copy | Settings, lock screen |
 | Diagnostics | Sanitized capability report without cookies, identifiers, or paths | Help and info |
 
 # Security
@@ -120,7 +129,8 @@ npm run tauri dev        # development with hot reload
 - Errors shown in the UI use stable codes and sanitized messages without response bodies, cookies, or headers.
 - The Tauri shell restricts scripts, frames, and connections through CSP and allows only dialog permissions.
 - Network calls go only to documented Roblox endpoints, plus an optional GitHub check for updates. No telemetry, analytics, or log upload.
-- Passphrase changes re-encrypt the vault with a new salt and keep a recovery copy.
+- Passphrase changes re-encrypt the vault with a new salt and keep a recovery copy; the security-question slot stays valid.
+- Security answers are never stored: only their question IDs are in the envelope, and the three answers derive a key that unwraps a copy of the vault data key. Answers are compared after trimming whitespace and lowercasing.
 
 # Frequently asked questions
 
@@ -152,7 +162,7 @@ Some engines flag account managers because they handle session cookies and start
 
 ## I forgot my vault passphrase. Can I get back in?
 
-Partly. AltHive keeps a recovery copy next to your vault, and encrypted backups can be restored. Without one of those, the vault cannot be opened, because nothing is stored in plain text.
+Choose **Forgot passphrase?** on the lock screen. Answer your three security questions (shown in a random order) or switch to **Use recovery code** and type the code you saved, then set a new passphrase; the vault opens with the same accounts. The questions and recovery code keep working for later resets. AltHive also keeps a recovery copy next to your vault, and encrypted backups can be restored. Without security questions, a recovery code, or a backup, the vault cannot be opened, because nothing is stored in plain text.
 
 ## Can I import from Roblox Account Manager?
 

@@ -2,6 +2,30 @@
 
 All notable changes to AltHive are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **Guided welcome guide.** A docked bar walks through every page (Home, My accounts, Play games, Open games, Save a copy, Settings, Safety and privacy, Help and info) and switches to that page on Next or Back. Re-open it from the question-mark button next to the bell.
+- **Game icons.** Game results, favorites, recent games, and saved places show the real Roblox game icon, with a letter tile as a fallback.
+- **Presence and disconnect bell.** Account cards show online, in a game, or in Studio. A bell in the top bar lists accounts that went offline while AltHive was open.
+- **Offline recovery code, security questions, and passphrase reset.** New recovery codes and three security questions let a forgotten passphrase be reset on the lock screen. Recovery codes can be created again from Safety and privacy.
+- **Faster auto clicker.** 1 ms minimum interval (up to 1000 clicks per second), 1 ms Windows timer resolution while running, cached click points, and a fixed click schedule. Click points can be a chosen spot in each Roblox window or a screen point, with an optional stop timer.
+- **Avatar headshots and tags.** Account cards show cached Roblox headshots with initials as a fallback. Accounts can have tags and safe custom fields, with tag filters and bulk actions.
+- **Import preview, automatic backups, tray, and languages.** Backups show a preview before importing, automatic encrypted backups run on account changes, the app can stay in the tray, and Spanish, Portuguese, and French interfaces were added.
+- **Update prompts and update log.** Before AltHive opens a new version's download page, a pop-up shows the version change and its summary. After AltHive starts in a new version, a small "What's new" window shows the release summary once. Release notes now come from this file when a release is built.
+
+### Changed
+
+- The auto clicker interval now accepts 1 to 5000 milliseconds (previously 20 to 5000), with 1 ms as the default for new installs.
+- Settings panel spacing, the sidebar footer, and the Safety and privacy subtitle were aligned, and the welcome guide uses a stronger amber highlight with a separate "Try this" box.
+- Account cards that are in use show a red "In use" badge and the game being played instead of "Ready to play" and last played.
+
+### Fixed
+
+- Accounts with active presence no longer show "Ready to play" at the same time.
+- The active view and account list stay usable while the welcome guide is open.
+
 ## [0.13.0] - 2026-12-28
 
 ### Added

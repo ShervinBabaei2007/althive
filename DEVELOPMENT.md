@@ -1,6 +1,6 @@
 # Development Status
 
-Last updated: 2026-12-28
+Last updated: 2026-12-30
 
 ## Current status
 
@@ -42,6 +42,38 @@ English and German.
 16. **M16 — Unified status and single play flow (v0.13.0):** One status line and one primary action per account card ("Ready to play", "Login expired", "Not checked yet"), a labeled "More" menu (edit, update account key, check login, remove), an "Update account key" dialog that re-verifies against Roblox, "Check all accounts" with a summary, one shared three-step play sheet (game, who, check) reused from Home/Accounts/Games, and one-click "Play again" backed by the last game and account identifiers.
 17. **M17 — Safety page, auto-lock, policy, stronger KDF (v0.13.0):** Safety and privacy page reachable from the sidebar and the lock screen; idle auto-lock (off/5/15/30 minutes, default 15) plus optional lock on minimize/hide; short lockout after repeated wrong guesses; passphrase policy of 12 characters or four words with a local blocklist and strength meter (frontend mirrors the backend, which stays the source of truth); new-vault Argon2id defaults of 64 MiB / t=3 with a read-time work cap, a one-time "Make my vault stronger" upgrade prompt, and a passphrase change that re-encrypts with a new salt and keeps a recovery copy; backup policy, warnings, and legacy-import guidance.
 18. **M18 — Windows client monitoring and friendly icons (v0.13.0):** The Open games page works on Windows: `althive-core::process` enumerates processes with the Toolhelp snapshot API and reads CPU (process times over wall time, the same semantics as the `/proc` path) and working-set memory (process status API); `althive-core::window` lists visible Roblox-related top-level windows with the window API and focuses them with the foreground-activation API (a simulated Alt press releases the foreground lock; an input-queue attach is the fallback). Verified end-to-end on the Windows dev machine against the installed Roblox client. Navigation icons were replaced with recognizable shapes (home, people, game controller, monitor, copy, gear, wrench), strokes were thickened, and each nav section received its own accent color for quick identification by children.
+
+## Improvement notes pass (2026-12-30)
+
+Implemented from `improvement/` (local, gitignored):
+
+- `improvements.md` items 1-4: masked account-key fields with Show/Hide and Paste key, key state cleared after save, Clear clipboard in the update-key dialog, real `UNSUPPORTED` reasons with next steps, low-end graphics failure surfaces as a launch warning (`LaunchResult.warning`), plus regression tests; item 6 (presence) is still open.
+- `improvements2.md` items 5, 6 and 7: rolling redacted activity log (100 entries, Help and info view), accent presets / compact density / large text / high contrast, in-app shortcuts (`Ctrl/Cmd+K`, `Ctrl/Cmd+F`, `Ctrl/Cmd+L`, `?`). Items 1-4, 8-12 are still open.
+- `improvements3.md`: full palette pass: light/dark faint and accent contrast fixes, true amber dark accent, light accent fill vs text roles, `--control-line` for controls, stronger selection highlight, and one light palette resolved in JavaScript. Ratios checked with the WCAG formula; light white-on-amber is no longer used (dark ink on amber is 7.95:1).
+- `improvements4.md` (offline recovery key, v2 envelope key slots) is not implemented yet.
+- New auto clicker (Windows): global `Ctrl+Alt+C` hotkey, clicks the center of each visible Roblox window (or screen center) via `SendInput`-style mouse events without raising or focusing windows; settings for interval and target; off by default; runtime-only state.
+
+Checks on 2026-12-30 (Windows dev machine): `cargo fmt --check` pass, `cargo clippy -p althive-core --all-targets -D warnings` pass, `cargo test -p althive-core` 96 passed, `cargo check -p althive` pass, `npm run typecheck` pass, `npm run lint` pass, `npm test` 55 passed, `npm run build` pass (JS 379.89 kB / 107.07 kB gzip, CSS 38.45 kB / 8.45 kB gzip). The auto clicker and hotkey were not exercised on a real desktop in this session.
+
+## Feature completion pass (2026-12-30)
+
+Implemented the remaining items in `improvement/improvements2.md`, `improvements3.md`, `improvements4.md`, and `improvements.md` (all work is uncommitted):
+
+- Avatars: batched Roblox avatar headshots cached on disk (`avatar_cache`, 256 KiB per image, 32 MiB cap, PNG/JPEG checks), initials fallback, clear cache button, refresh every 10 minutes.
+- Tags and safe custom fields: tags normalized and capped (8 tags, 24 chars), custom fields capped (12 fields) and rejecting cookie/key-like names or values; tag filter on My accounts.
+- Bulk actions: selection mode, check selected, move group, add/remove tag, remove with a confirmation listing names.
+- Import preview: guided preview with new vs. will-replace status, per-account checkboxes, recovery-code input, merge/replace, legacy file rejection.
+- Automatic encrypted backups: choose a folder and keep count (1-50), backup after account changes, dated files, pruning, status and Back up now in Save a copy; files reuse the vault envelope so the vault passphrase, security slot, and recovery slot open them.
+- Backup recovery slots: manual v2 backups add a recovery slot and show the recovery code after export; print view for recovery codes.
+- Corrupt-vault recovery: unlock fails visibly with `VAULT_CORRUPT`; lock screen offers to restore `vault.bak` with the passphrase (broken file moved aside, not deleted) or open the data folder.
+- Recovery-code hardening: typed code zeroized, tampered recovery-slot test, persistent Dashboard reminder when no recovery code exists.
+- Tray: optional tray icon with Open AltHive / Lock vault now, close-to-tray, and start minimized.
+- Languages: split dictionaries into `src/i18n/{en,de,es,pt,fr}.ts` with key and placeholder parity tests; Spanish, Portuguese, and French were machine-translated and need native review.
+- Clipboard: optional clear-clipboard-after-saving-a-key setting.
+- Skin/accessibility: checkbox and radio controls use `--control-line` with custom drawn indicators.
+- Not done: Passkey/WebAuthn PRF vault slot (deferred).
+
+Checks on 2026-12-30 (Windows dev machine): `cargo fmt --all -- --check` pass, `cargo clippy -p althive-core --all-targets -- -D warnings` pass, `cargo test -p althive-core` 132 passed, `cargo check -p althive` pass, `npm run typecheck` pass, `npm run lint` pass, `npm test -- --run` 63 passed across 4 files, `npm run build` pass. Not verified on a real desktop in this session: tray icon behavior, real avatar downloads, native folder/file dialogs, print dialog, automatic backup trigger on a real vault, and live Roblox launches.
 
 ## Architectural decisions
 
@@ -159,6 +191,40 @@ user-ID index; Tailwind source scanning is restricted to `index.html` and
 - `22fb73a`..`1cfadd3` v0.12.1 multi-instance fix and release notes
 - `a9224b7`..`0c9df43` v0.12.2 low-end graphics mode, version bump, and release notes
 
+## Latest pass — shortcuts, discoverability, and passphrase reset
+
+- **Security-question passphrase reset:** vault envelopes moved to version 2 with a random data key and wrapped key slots (`passphrase`, optional `security`). Three bank-style questions (pool of eight) are chosen in Safety and privacy; answers are normalized, never stored, and derive an Argon2id key that unwraps the data key. The lock screen's **Forgot passphrase?** flow shows the three questions in random order, then sets a new passphrase. Version 1 vaults and backups still open and rewrite as version 2 on the next save. Core tests cover wrong answers, missing answers, tampered slots, wrong current passphrase, old passphrase rejection, and keeping questions valid across resets and passphrase changes.
+- **Custom keyboard shortcuts:** `AppSettings.shortcuts` holds five bindings with defaults (`Mod+K`, `Mod+F`, `Mod+L`, `?`, global `Ctrl+Alt+C`). Rust validates and normalizes them (`shortcut.rs`); the auto clicker hotkey is re-registered through `RegisterHotKey` when saved. Settings has a **Keyboard Shortcuts** section with a press-keys recorder, conflict check, and reset-to-defaults.
+- **Discoverability:** the auto clicker panel shows a three-step how-to with large key caps, the sidebar has a shortcut-help button with its key cap, the shortcut modal lists current bindings and links to Settings, and the command palette lists shortcut help and auto clicker settings. README and Safety copy were updated for security questions.
+- **Bug fix (blank screen on `?`):** Rust serialized the global binding as `toggleAutoclicker` while the frontend read `toggleAutoClicker`, so the shortcut modal passed `undefined` to `KeyCombo` and React unmounted the app. The Rust field is now `toggle_auto_clicker` with serde `rename = "toggleAutoClicker"` and `alias = "toggleAutoclicker"` (a serialization test guards the key name); `parseCombo`, `comboKeycaps`, `KeyCombo`, and `ShortcutsModal` now tolerate missing bindings. Verified in the live WebView against an isolated test vault: pressing `?` opens the Keyboard shortcuts modal with all five bindings and no JavaScript errors.
+- **Security questions onboarding and wrong-try recovery:** after a passphrase is created, the security-questions modal opens automatically; it reuses the passphrase just entered, so the user does not type it again. Unlocking a vault that has no questions yet shows the same modal, and it can be skipped with a warning. Three wrong passphrase attempts automatically open the recovery questions (shuffled, all three required). The modal is now a shared component (`src/components/SecurityQuestionsModal.tsx`) used by App and SafetyView; 61 frontend tests pass (new: create onboarding, unconfigured unlock prompt, auto recovery after three failures), JS 404.39 kB / 113.27 kB gzip. Not clicked through on the desktop with a real vault.
+- **Not yet verified on the desktop:** real-window auto clicker toggle with a custom hotkey, the Security questions modal against a real vault, and the lock-screen recovery flow were not clicked through in the running app.
+
+## Latest pass — recovery code, presence, click points, and clicker timer (2026-12-30)
+
+- **Offline recovery code:** `crates/althive-core/src/recovery_key.rs` adds 160-bit Crockford base32 codes (grouped `XXXX-XXXX-...`, two-byte checksum, case/space/0-O/1-I-L tolerant). Vault envelopes (v2) gain an optional `keySlots.recovery` slot that wraps the data key with Argon2id over the code; the code is never stored. `Vault::create_with_recovery_code` returns the one-time code, `regenerate_recovery_code` replaces it with the current passphrase, and `reset_with_recovery_key` resets a forgotten passphrase. `create_vault` now returns `{accounts, recoveryCode}`; new `regenerate_recovery_code` and `reset_passphrase_with_recovery_key` commands are registered. The frontend shows `RecoveryKeyModal` (copy, save checkbox, Done/Skip) right after vault creation, then opens the security-questions onboarding modal. Safety and privacy has a Recovery code panel with status and Create/Make new code (`RecoveryKeySetupModal` asks the current passphrase). The lock screen RecoveryPanel switches between security questions and the recovery code when both exist. Existing v2 vaults without a recovery slot keep working and can create a code.
+- **Presence:** new `get_presence` Tauri command wraps `RobloxClient::get_presence` (public, read-only) with deduplication. `src/usePresence.ts` fetches presence for the visible accounts and refreshes every 30 seconds; `PresenceBadge` (Offline / Online / In a game with location / In Studio) appears on account cards in My accounts and on Home's recent accounts. Failures keep the last known result.
+- **Auto clicker click points:** `AutoClickerTarget` adds `roblox_windows_point` (percent of each window, 0-100) and `screen_point` (pixels, clamped to the primary screen). Settings store `autoclicker_point_x`, `autoclicker_point_y` (validated per target), and `autoclicker_duration_seconds` (0 or 1-3600). Settings UI adds the two target options, X/Y fields with target-specific labels and hints, and a Stop-after field.
+- **Auto clicker timer and status pill:** `AutoClicker` stores a deadline on start, caps each sleep to the remaining time, and stops itself at the end; `AutoClickerStatus` adds `pointX`, `pointY`, `durationSeconds`, and `remainingMs`. App polls `get_autoclicker_status` every second while unlocked and shows a fixed top-right pill (amber dot, "Clicker on", seconds left, current hotkey key caps) whenever the clicker is running, including when toggled by the global hotkey.
+- **Checks on 2026-12-30 (Windows dev machine):** `cargo fmt --all` pass, `cargo clippy -p althive-core --all-targets -- -D warnings` pass, `cargo test -p althive-core` 122 passed, `cargo check -p althive` pass, `npm run typecheck` pass, `npm run lint` pass, `npm test -- --run` 63 passed, `npm run build` pass (JS 421.28 kB / 117.03 kB gzip, CSS 42.38 kB / 9.06 kB gzip). Not exercised on the real desktop: the recovery-code reset against an existing vault, presence against the live Roblox API, click points on real windows, and the clicker auto-stop with real clicks.
+
+## Latest pass — Home layout, notification bell, and server IDs (2026-12-30)
+
+- **Settings centering:** the Settings form column now centers inside the main content area with `mx-auto w-full max-w-2xl`.
+- **Simplified Home:** replaced the hero, three large action cards, metric cards, and five-row recent list with a compact welcome bar (Play a game and Add account), a three-item summary strip (accounts, online now, open games), and two columns: My accounts (up to four rows with presence and expired badges) and recent games with the last-played card. The My accounts panel shows a **View all** button when there are more than four accounts and opens My accounts.
+- **Shared presence and disconnect bell:** `usePresence` now runs once in App and is passed to Home and My accounts, avoiding duplicate polling. It detects online-to-offline changes through `findDisconnectedAccounts` and adds a notice for the top-bar bell (`NotificationBell`), which shows unread count, account names, usernames, times, Mark all read, Clear, and Open My accounts. Notices clear on vault lock.
+- **Visible server IDs:** the play sheet now shows **Have a game ID?** as an always-visible panel; the check step always shows **Server ID or private server** with Public server (optional Server ID) and Private server (link or code) choices, regardless of simple mode. Simple mode still hides optional notes fields and raw diagnostics; its hint text was updated.
+- **Translations:** added English, German, Spanish, Portuguese, and French strings for the new keys with key and placeholder parity tests.
+- **Checks on 2026-12-30 (Windows):** `npm run typecheck` pass, `npm run lint` pass, `npm test -- --run` 70 passed across 6 files, `npm run build` pass (JS 567.64 kB / 159.15 kB gzip, CSS 47.71 kB / 9.89 kB gzip). Not viewed on the real desktop: the redesigned Home, the Settings centering, the bell dropdown with a live disconnect, and the server ID panels in the running window.
+
+## Latest pass — welcome guide, update prompts, and faster auto clicker (2026-12-30)
+
+- **Welcome guide:** `OnboardingModal` is now a docked amber bar under the top bar (not a modal), with nine steps covering every page. Next and Back switch the workspace to the page each step explains. Each step shows an "On this page" label, a plain description, and a highlighted "Try this" tip. Re-open it from the question-mark button beside the bell.
+- **Update prompts and update log:** the GitHub release body is fetched as cleaned release notes (capped at 4000 characters) and added to `UpdateCheck.releaseNotes`. "Get the update" now opens an `UpdateInstallModal` that shows the version change and notes before the download page opens. On a version change, `App` records `settings.lastSeenVersion` and shows a one-time `WhatsNewModal` with the release notes. `CHANGELOG.md` gained an Unreleased section, and `release.yml` reads the matching changelog section as the GitHub release body for future tags.
+- **Auto clicker speed:** minimum and default interval is 1 ms (up to 1000 clicks per second), Windows timer resolution is raised to 1 ms while clicking, click points are cached for 250 ms, and clicks follow a fixed schedule. The Settings text and limit checks now say 1 to 5000 ms.
+- **UI fixes:** the in-use account badge and presence text replace "Ready to play"; game icons use the Roblox icon endpoint with a letter fallback; settings panel spacing and side padding were aligned.
+- **Checks on 2026-12-30 (Windows):** `cargo fmt --all` pass, `cargo clippy -p althive-core --all-targets -- -D warnings` pass, `cargo test -p althive-core` 138 passed, `cargo check -p althive` pass, `npm run typecheck` pass, `npm run lint` pass, `npm test -- --run` 73 passed across 6 files, `npm run build` pass. Not exercised on a real desktop in this session: the update pop-ups against a real GitHub release, the What's new dialog after a real install, and the real click rate of the auto clicker.
+
 ## Remaining issues and limitations
 
 1. **Linux runtime still untested:** CI builds the Linux target but no Linux desktop session exists in this environment; Sober/Vinegar launch, `wmctrl` windows, and the webview behavior need a Linux machine.
@@ -167,7 +233,7 @@ user-ID index; Tailwind source scanning is restricted to `index.html` and
 4. **Platform coverage:** Windows multi-instance, low-end mode, and (since M18) client/process/window monitoring are implemented with unit tests; the Windows monitoring path was verified end-to-end on the dev machine against the installed Roblox client. macOS process monitoring still returns empty results by design.
 5. **Sleep/screen-lock detection is best effort:** `visibilitychange` covers minimize and most lock transitions; exact OS sleep hooks are deferred.
 6. **Legacy encrypted imports unsupported:** RAM-encrypted legacy files are detected and rejected; plaintext legacy `AccountData.json` and AltHive encrypted backups are supported.
-7. **Presence not surfaced in UI:** `RobloxClient::get_presence` exists and is tested in core, but no view displays presence or online status.
+7. **Disconnect notices are in-memory:** presence is surfaced on account cards and Home, and disconnects appear in the bell, but notices reset on lock or restart and only cover accounts observed online during this session.
 8. **No persistent log store:** user-facing errors use inline notices and toasts only.
 9. **Rust advisory scanning:** not run because `cargo-audit` is unavailable; add to CI when practical.
 10. **KDF target unverified on slow hardware:** the new defaults measure about 290-300 ms per derivation on a fast laptop CPU; confirm the 250-500 ms target on low-end machines.
@@ -179,4 +245,4 @@ user-ID index; Tailwind source scanning is restricted to `index.html` and
 2. Tag v0.13.0 and confirm the release workflow produces Windows and Linux bundles; verify the installed app on both platforms.
 3. Re-measure vault unlock on low-end hardware and adjust KDF defaults if the 250-500 ms target is missed.
 4. Schedule the user-test sessions from the milestone plan; fix the top hesitation points.
-5. Optionally surface core presence data in the accounts/dashboard views and add keyboard shortcut hints if user testing shows a need.
+5. Optionally surface core presence data in the accounts/dashboard views.
