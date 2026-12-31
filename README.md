@@ -185,7 +185,7 @@ Some engines flag account managers because they handle session cookies and start
 
 ### Where are my files?
 
-- Windows: settings in `%APPDATA%\AltHive`, data in `%LOCALAPPDATA%\AltHive`.
+- Windows: settings and data in `%APPDATA%\AltHive`, cache in `%LOCALAPPDATA%\io.althive.desktop\cache`. Older versions stored data in `%LOCALAPPDATA%\AltHive`; AltHive moves it on first start.
 - Linux: `${XDG_CONFIG_HOME:-~/.config}/althive`, `${XDG_DATA_HOME:-~/.local/share}/althive`, and cache under `${XDG_CACHE_HOME:-~/.cache}/althive`.
 - Any platform: set `ALTHIVE_DATA_DIR` to keep everything in one folder you choose.
 

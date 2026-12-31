@@ -42,6 +42,9 @@ pub struct AppState {
 impl AppState {
     pub fn initialize() -> Result<SharedState, CoreError> {
         let paths = AppPaths::resolve();
+        paths.migrate_legacy_windows_data().map_err(|error| {
+            CoreError::Storage(format!("Failed to move saved AltHive data: {error}"))
+        })?;
         let settings = SettingsStore::load(&paths.settings_path())?;
         let library = GameLibrary::load(&paths.library_path())?;
         let client = RobloxClient::new()?;
