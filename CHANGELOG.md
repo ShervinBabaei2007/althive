@@ -4,6 +4,13 @@ All notable changes to AltHive are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.14.2] - 2026-12-31
+
+### Fixed
+
+- **Uninstall now removes saved accounts on every version.** On Windows, AltHive stored its vault next to the installed program in `%LOCALAPPDATA%\AltHive`, so uninstalling an older version left the vault behind and a new install asked for the old passphrase. Data now lives in `%APPDATA%\AltHive`, apart from the program folder, and moves there on first start.
+- The Windows uninstaller now removes data from both the new and old folders, plus the cache and WebView data, for the current user.
+
 ## [0.14.1] - 2026-12-31
 
 ### Added
