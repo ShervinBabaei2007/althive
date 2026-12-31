@@ -20,6 +20,7 @@ import {
   IconLock,
   IconSettings,
   IconShield,
+  IconUpdates,
   IconX,
   type IconProps,
 } from "./components/icons";
@@ -66,6 +67,7 @@ import { GamesView } from "./views/GamesView";
 import { LockScreen } from "./views/LockScreen";
 import { SafetyView } from "./views/SafetyView";
 import { SettingsView } from "./views/SettingsView";
+import { UpdatesView } from "./views/UpdatesView";
 import { usePresence } from "./usePresence";
 
 const DEFAULT_SETTINGS: AppSettings = {
@@ -171,6 +173,13 @@ const MORE_NAV_ITEMS: NavItem[] = [
     subtitleKey: "view.safety.subtitle",
     Icon: IconShield,
     accent: "#fb923c",
+  },
+  {
+    key: "updates",
+    labelKey: "nav.updates",
+    subtitleKey: "view.updates.subtitle",
+    Icon: IconUpdates,
+    accent: "#38bdf8",
   },
   {
     key: "diagnostics",
@@ -1026,6 +1035,8 @@ function AppContent({ onLanguageChange }: AppContentProps) {
             onNotify={notify}
           />
         );
+      case "updates":
+        return <UpdatesView currentVersion={safeCapabilities.appVersion} />;
       case "diagnostics":
         return (
           <DiagnosticsView

@@ -188,6 +188,14 @@ export const IconInfo = (p: IconProps) => (
   </Svg>
 );
 
+export const IconUpdates = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M4.2 9.2A8.2 8.2 0 1 1 4 13.5" />
+    <path d="M4 4.5v4.9h4.9" />
+    <path d="M12 8v4.4l3 1.8" />
+  </Svg>
+);
+
 export const IconChevronRight = (p: IconProps) => (
   <Svg {...p}>
     <path d="m9 5.5 6.5 6.5L9 18.5" />

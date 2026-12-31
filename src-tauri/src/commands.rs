@@ -1177,6 +1177,12 @@ pub async fn check_for_updates() -> Result<update::UpdateCheck, CoreError> {
     update::check_for_updates().await
 }
 
+/// Returns the bundled `CHANGELOG.md` so the update history works offline.
+#[tauri::command(async)]
+pub fn get_changelog() -> Result<String, CoreError> {
+    Ok(update::CHANGELOG.to_string())
+}
+
 /// Records the game and account of the most recent launch for "Play again".
 #[tauri::command]
 pub async fn record_last_played(

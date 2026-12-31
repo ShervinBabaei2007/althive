@@ -13,6 +13,9 @@ pub const GITHUB_LATEST_RELEASE_URL: &str =
 
 pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// Full changelog bundled at build time so the update history works offline.
+pub const CHANGELOG: &str = include_str!("../../../CHANGELOG.md");
+
 /// Longest release summary shown in the update dialogs.
 pub const MAX_RELEASE_NOTES_CHARS: usize = 4_000;
 
@@ -152,6 +155,12 @@ mod tests {
     use std::time::Duration as StdDuration;
 
     #[test]
+    fn bundled_changelog_lists_current_release() {
+        assert!(CHANGELOG.contains("## [Unreleased]"));
+        assert!(CHANGELOG.contains(&format!("## [{}]", CURRENT_VERSION)));
+    }
+
+    #[test]
     fn semver_parsing_handles_tags_and_rejects_garbage() {
         assert_eq!(parse_semver("v0.13.0"), Some((0, 13, 0)));
         assert_eq!(parse_semver("0.14.1"), Some((0, 14, 1)));
@@ -166,12 +175,12 @@ mod tests {
     #[test]
     fn update_availability_compares_numerically() {
         let newer = build_update_check(Some(LatestRelease {
-            version: "v0.14.0".into(),
+            version: "v9.9.9".into(),
             download_url: "https://example.com/release".into(),
             release_notes: "- Faster clicking".into(),
         }));
         assert!(newer.update_available);
-        assert_eq!(newer.latest_version.as_deref(), Some("v0.14.0"));
+        assert_eq!(newer.latest_version.as_deref(), Some("v9.9.9"));
         assert_eq!(newer.release_notes.as_deref(), Some("- Faster clicking"));
 
         let same = build_update_check(Some(LatestRelease {

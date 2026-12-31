@@ -90,6 +90,7 @@ pub fn run() {
             commands::update_settings,
             commands::get_capabilities,
             commands::check_for_updates,
+            commands::get_changelog,
             commands::get_diagnostics_text,
             commands::export_diagnostics,
             commands::get_activity_log,

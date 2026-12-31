@@ -64,6 +64,7 @@ vi.mock("./bridge", async (importOriginal) => {
       updateSettings: vi.fn(),
       getCapabilities: vi.fn(),
       checkForUpdates: vi.fn(),
+      getChangelog: vi.fn(),
       getDiagnosticsText: vi.fn(),
       exportDiagnostics: vi.fn(),
       getActivityLog: vi.fn(),
@@ -136,6 +137,7 @@ const api = {
   updateSettings: mockOf("updateSettings"),
   getCapabilities: mockOf("getCapabilities"),
   checkForUpdates: mockOf("checkForUpdates"),
+  getChangelog: mockOf("getChangelog"),
   getDiagnosticsText: mockOf("getDiagnosticsText"),
   exportDiagnostics: mockOf("exportDiagnostics"),
   getActivityLog: mockOf("getActivityLog"),
@@ -372,6 +374,9 @@ beforeEach(() => {
     downloadUrl: null,
     releaseNotes: null,
   });
+  api.getChangelog.mockResolvedValue(
+    "# Changelog\n\n## [Unreleased]\n\n### Added\n\n- Work in progress\n\n## [0.13.0] - 2026-12-28\n\n### Added\n\n- Sample change\n",
+  );
   api.getDiagnosticsText.mockResolvedValue("AltHive 0.13.0\nPlatform: linux (x86_64)\n");
   api.exportDiagnostics.mockResolvedValue(undefined);
   api.getActivityLog.mockResolvedValue([]);
@@ -1232,6 +1237,25 @@ describe("settings workspace", () => {
         expect.objectContaining({ lastSeenVersion: "0.13.0" }),
       ),
     );
+  });
+
+  it("lists every past update on an Updates page below Safety and privacy", async () => {
+    const user = userEvent.setup();
+    await renderReady();
+
+    const nav = screen.getByRole("navigation");
+    const labels = within(nav)
+      .getAllByRole("button")
+      .map((button) => button.textContent ?? "");
+    expect(labels.indexOf("Safety and privacy")).toBeLessThan(labels.indexOf("Updates"));
+    expect(labels.indexOf("Updates")).toBeLessThan(labels.indexOf("Help and info"));
+
+    await user.click(within(nav).getByRole("button", { name: "Updates" }));
+    expect(await screen.findByText("v0.13.0")).toBeInTheDocument();
+    expect(screen.getByText("In development")).toBeInTheDocument();
+    expect(screen.getByText("You are on this version")).toBeInTheDocument();
+    expect(screen.getByText("Sample change")).toBeInTheDocument();
+    expect(screen.getByText("Work in progress")).toBeInTheDocument();
   });
 });
 

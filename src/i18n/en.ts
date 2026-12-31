@@ -28,6 +28,7 @@ export const en = {
   "nav.backup": "Save a copy",
   "nav.settings": "Settings",
   "nav.safety": "Safety and privacy",
+  "nav.updates": "Updates",
   "nav.diagnostics": "Help and info",
 
   "view.dashboard": "Home",
@@ -44,6 +45,11 @@ export const en = {
   "view.settings.subtitle": "Change colors, language, and other options",
   "view.safety": "Safety and privacy",
   "view.safety.subtitle": "Your passphrase, recovery, lock, and privacy",
+  "view.updates": "Updates",
+  "view.updates.subtitle": "Everything that changed in each AltHive version",
+  "view.updates.unreleased": "In development",
+  "view.updates.current": "You are on this version",
+  "view.updates.empty": "No update history is available yet.",
   "view.diagnostics": "Help and info",
   "view.diagnostics.subtitle": "Check that everything is working",
 

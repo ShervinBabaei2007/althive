@@ -164,6 +164,7 @@ export const bridge = {
 
   getCapabilities: () => call<CapabilityReport>("get_capabilities"),
   checkForUpdates: () => call<UpdateCheck>("check_for_updates"),
+  getChangelog: () => call<string>("get_changelog"),
   getDiagnosticsText: () => call<string>("get_diagnostics_text"),
   exportDiagnostics: (path: string) => call<void>("export_diagnostics", { path }),
 

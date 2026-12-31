@@ -6,6 +6,7 @@ export type ViewKey =
   | "backup"
   | "settings"
   | "safety"
+  | "updates"
   | "diagnostics";
 
 export type HealthStatus = "unchecked" | "healthy" | "expired";

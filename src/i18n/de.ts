@@ -30,6 +30,7 @@ export const de: Record<TranslationKey, string> = {
   "nav.backup": "Kopie speichern",
   "nav.settings": "Einstellungen",
   "nav.safety": "Sicherheit und Privatsphäre",
+  "nav.updates": "Updates",
   "nav.diagnostics": "Hilfe und Infos",
 
   "view.dashboard": "Start",
@@ -46,6 +47,11 @@ export const de: Record<TranslationKey, string> = {
   "view.settings.subtitle": "Farben, Sprache und andere Optionen ändern",
   "view.safety": "Sicherheit und Privatsphäre",
   "view.safety.subtitle": "Passphrase, Wiederherstellung, Sperre und Datenschutz",
+  "view.updates": "Updates",
+  "view.updates.subtitle": "Alles, was sich in jeder AltHive-Version geändert hat",
+  "view.updates.unreleased": "In Entwicklung",
+  "view.updates.current": "Du nutzt diese Version",
+  "view.updates.empty": "Noch kein Update-Verlauf verfügbar.",
   "view.diagnostics": "Hilfe und Infos",
   "view.diagnostics.subtitle": "Prüfen, ob alles funktioniert",
 
