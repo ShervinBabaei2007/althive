@@ -7,7 +7,7 @@ import {
   type CSSProperties,
 } from "react";
 
-import { bridge } from "./bridge";
+import { BridgeError, bridge } from "./bridge";
 import {
   IconAccounts,
   IconBackup,
@@ -23,10 +23,21 @@ import {
   IconX,
   type IconProps,
 } from "./components/icons";
+import { CommandPalette, ShortcutsModal } from "./components/CommandPalette";
+import { NotificationBell, type DisconnectNotice } from "./components/NotificationBell";
+import { OnboardingModal } from "./components/OnboardingModal";
+import { UpdateInstallModal, WhatsNewModal } from "./components/UpdateModals";
+import { RecoveryKeyModal } from "./components/RecoveryKeyModal";
+import { SecurityQuestionsModal } from "./components/SecurityQuestionsModal";
 import { UpdateKeyModal } from "./components/modals";
 import { PlaySheet } from "./components/PlaySheet";
-import { ConfirmModal, Notice, Spinner } from "./components/ui";
+import { ConfirmModal, KeyCombo, Notice, Spinner } from "./components/ui";
 import { displayNameOf } from "./format";
+import {
+  DEFAULT_KEYBINDINGS,
+  bindingHasCommandModifier,
+  matchesBinding,
+} from "./shortcuts";
 import {
   I18nProvider,
   describeError,
@@ -38,6 +49,7 @@ import {
 import type {
   AccountSummary,
   AppSettings,
+  AutoClickerStatus,
   CapabilityReport,
   GameLibraryData,
   LaunchRequest,
@@ -54,6 +66,7 @@ import { GamesView } from "./views/GamesView";
 import { LockScreen } from "./views/LockScreen";
 import { SafetyView } from "./views/SafetyView";
 import { SettingsView } from "./views/SettingsView";
+import { usePresence } from "./usePresence";
 
 const DEFAULT_SETTINGS: AppSettings = {
   theme: "system",
@@ -69,11 +82,34 @@ const DEFAULT_SETTINGS: AppSettings = {
   lockOnMinimize: false,
   checkUpdates: true,
   skippedUpdateVersion: "",
+  lastSeenVersion: "",
   noLoginPlayed: false,
   lastPlayedGame: null,
+  accent: "amber",
+  density: "comfortable",
+  textSize: "normal",
+  highContrast: false,
+  autoclickerIntervalMs: 1,
+  autoclickerTarget: "roblox_windows",
+  autoclickerPointX: 50,
+  autoclickerPointY: 50,
+  autoclickerDurationSeconds: 0,
+  shortcuts: DEFAULT_KEYBINDINGS,
+  clearClipboardAfterSave: false,
+  autoBackupEnabled: false,
+  autoBackupFolder: "",
+  autoBackupKeep: 10,
+  trayEnabled: false,
+  startMinimized: false,
 };
 
-const EMPTY_LIBRARY: GameLibraryData = { favorites: [], recent: [], savedPlaces: [] };
+const EMPTY_LIBRARY: GameLibraryData = {
+  favorites: [],
+  recent: [],
+  savedPlaces: [],
+  favoriteServers: [],
+  lastServers: [],
+};
 
 interface NavItem {
   key: ViewKey;
@@ -161,6 +197,21 @@ interface AppContentProps {
   onLanguageChange: (language: Language) => void;
 }
 
+const ONBOARDING_STORAGE_KEY = "althive.onboarding.v1";
+
+function hasSeenOnboarding(): boolean {
+  try {
+    return window.localStorage.getItem(ONBOARDING_STORAGE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+/** Compares version tags without caring about a leading `v`. */
+function normalizeVersion(version: string): string {
+  return version.trim().replace(/^v/i, "");
+}
+
 interface PlaySheetState {
   game: LibraryGame | null;
   account: AccountSummary | null;
@@ -174,6 +225,17 @@ function AppContent({ onLanguageChange }: AppContentProps) {
   const [vaultExists, setVaultExists] = useState(false);
   const [vaultBusy, setVaultBusy] = useState(false);
   const [vaultError, setVaultError] = useState<unknown>(null);
+  const [unlockFailures, setUnlockFailures] = useState(0);
+  // Holds the just-entered passphrase only until the setup modal closes.
+  const [securitySetup, setSecuritySetup] = useState<{ password: string; created: boolean } | null>(
+    null,
+  );
+  // One-time recovery code shown after creation; the security prompt follows it.
+  const [recoverySetup, setRecoverySetup] = useState<{ code: string; onboarding: boolean } | null>(
+    null,
+  );
+  const pendingSecuritySetup = useRef<{ password: string; created: boolean } | null>(null);
+  const [autoStatus, setAutoStatus] = useState<AutoClickerStatus | null>(null);
   const [safetyOpen, setSafetyOpen] = useState(false);
 
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
@@ -182,10 +244,18 @@ function AppContent({ onLanguageChange }: AppContentProps) {
   const [library, setLibrary] = useState<GameLibraryData>(EMPTY_LIBRARY);
   const [activeView, setActiveView] = useState<ViewKey>("dashboard");
   const [addAccountSignal, setAddAccountSignal] = useState(0);
+  const [focusSearchSignal, setFocusSearchSignal] = useState(0);
+  const [showShortcuts, setShowShortcuts] = useState(false);
+  const [showPalette, setShowPalette] = useState(false);
+  const [onboardingSeen, setOnboardingSeen] = useState(hasSeenOnboarding);
+  const [onboardingOpen, setOnboardingOpen] = useState(false);
+  const [onboardingDismissed, setOnboardingDismissed] = useState(false);
 
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const toastSequence = useRef(0);
   const toastTimers = useRef<number[]>([]);
+  const [notifications, setNotifications] = useState<DisconnectNotice[]>([]);
+  const noticeSequence = useRef(0);
   const [launchConfirm, setLaunchConfirm] = useState<LaunchRequest | null>(null);
   const [launching, setLaunching] = useState(false);
 
@@ -193,6 +263,12 @@ function AppContent({ onLanguageChange }: AppContentProps) {
   const [keyAccount, setKeyAccount] = useState<AccountSummary | null>(null);
   const [updateInfo, setUpdateInfo] = useState<UpdateCheck | null>(null);
   const [updateDismissed, setUpdateDismissed] = useState(false);
+  const [installPrompt, setInstallPrompt] = useState<UpdateCheck | null>(null);
+  const [whatsNew, setWhatsNew] = useState<{
+    version: string;
+    previousVersion: string;
+    notes: string | null;
+  } | null>(null);
 
   // Latest settings for event handlers that must not resubscribe on every change.
   const settingsRef = useRef(settings);
@@ -200,10 +276,33 @@ function AppContent({ onLanguageChange }: AppContentProps) {
     settingsRef.current = settings;
   }, [settings]);
 
+  // Resolve "system" to a real theme in JavaScript so the CSS has one light palette.
   useEffect(() => {
-    document.documentElement.dataset.theme = settings.theme;
-    document.documentElement.dataset.reducedMotion = settings.reducedMotion ? "true" : "false";
-    document.documentElement.lang = normalizeLanguage(settings.language);
+    const root = document.documentElement;
+    if (settings.theme !== "system") {
+      root.dataset.theme = settings.theme;
+      return;
+    }
+    const media = window.matchMedia?.("(prefers-color-scheme: light)");
+    const apply = () => {
+      root.dataset.theme = media?.matches ? "light" : "dark";
+    };
+    apply();
+    if (!media) {
+      return;
+    }
+    media.addEventListener?.("change", apply);
+    return () => media.removeEventListener?.("change", apply);
+  }, [settings.theme]);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    root.dataset.reducedMotion = settings.reducedMotion ? "true" : "false";
+    root.dataset.accent = settings.accent;
+    root.dataset.density = settings.density;
+    root.dataset.textSize = settings.textSize;
+    root.dataset.contrast = settings.highContrast ? "high" : "normal";
+    root.lang = normalizeLanguage(settings.language);
   }, [settings]);
 
   useEffect(() => {
@@ -228,6 +327,45 @@ function AppContent({ onLanguageChange }: AppContentProps) {
         onLanguageChange(normalizeLanguage(state.settings.language));
         setCapabilities(state.capabilities);
         setVaultExists(state.vaultExists);
+        // A new app version records itself and shows a short summary once.
+        const previousVersion = (state.settings.lastSeenVersion ?? "").trim();
+        const currentVersion = state.capabilities.appVersion;
+        if (normalizeVersion(previousVersion) !== normalizeVersion(currentVersion)) {
+          // Existing vaults have no saved version yet; new installs stay quiet.
+          if (previousVersion !== "" || state.vaultExists) {
+            setWhatsNew({ version: currentVersion, previousVersion, notes: null });
+          }
+          void bridge
+            .updateSettings({ ...state.settings, lastSeenVersion: currentVersion })
+            .then((saved) => {
+              if (!cancelled) {
+                setSettings((current) => ({
+                  ...current,
+                  lastSeenVersion: saved.lastSeenVersion,
+                }));
+              }
+            })
+            .catch(() => undefined);
+          if (state.settings.checkUpdates) {
+            void bridge
+              .checkForUpdates()
+              .then((result) => {
+                if (
+                  !cancelled &&
+                  result.releaseNotes &&
+                  result.latestVersion &&
+                  normalizeVersion(result.latestVersion) === normalizeVersion(currentVersion)
+                ) {
+                  setWhatsNew((existing) =>
+                    existing && existing.version === currentVersion
+                      ? { ...existing, notes: result.releaseNotes }
+                      : existing,
+                  );
+                }
+              })
+              .catch(() => undefined);
+          }
+        }
         if (state.unlocked) {
           const [nextAccounts, nextLibrary] = await Promise.all([
             bridge.listAccounts(),
@@ -269,14 +407,57 @@ function AppContent({ onLanguageChange }: AppContentProps) {
     setToasts((previous) => previous.filter((toast) => toast.id !== id));
   }, []);
 
+  const handleDisconnect = useCallback((account: AccountSummary) => {
+    const id = ++noticeSequence.current;
+    setNotifications((previous) =>
+      [
+        {
+          id,
+          userId: account.userId,
+          name: displayNameOf(account),
+          username: account.username,
+          at: Date.now(),
+          read: false,
+        },
+        ...previous,
+      ].slice(0, 30),
+    );
+  }, []);
+
+  // One shared presence poll feeds My accounts, Home, and the disconnect bell.
+  const presence = usePresence(accounts, handleDisconnect);
+
+  const promptSecurityQuestions = useCallback(async (password: string, created: boolean) => {
+    if (created) {
+      // A new vault never has questions yet, so always show the setup right away.
+      setSecuritySetup({ password, created: true });
+      return;
+    }
+    try {
+      const status = await bridge.getRecoveryStatus();
+      if (!status.configured) {
+        setSecuritySetup({ password, created: false });
+      }
+    } catch {
+      // The prompt is a convenience; unlock must not fail if the status cannot load.
+    }
+  }, []);
+
   const handleVaultSubmit = useCallback(
     async (password: string) => {
       setVaultBusy(true);
       setVaultError(null);
+      const creating = !vaultExists;
       try {
-        const nextAccounts = vaultExists
-          ? await bridge.unlockVault(password)
-          : await bridge.createVault(password);
+        let nextAccounts: AccountSummary[];
+        let recoveryCode: string | null = null;
+        if (creating) {
+          const created = await bridge.createVault(password);
+          nextAccounts = created.accounts;
+          recoveryCode = created.recoveryCode;
+        } else {
+          nextAccounts = await bridge.unlockVault(password);
+        }
         let nextLibrary = EMPTY_LIBRARY;
         try {
           nextLibrary = await bridge.getLibrary();
@@ -287,15 +468,41 @@ function AppContent({ onLanguageChange }: AppContentProps) {
         setLibrary(nextLibrary);
         setVaultExists(true);
         setActiveView("dashboard");
+        setUnlockFailures(0);
         setPhase("ready");
+        if (recoveryCode) {
+          pendingSecuritySetup.current = { password, created: true };
+          setRecoverySetup({ code: recoveryCode, onboarding: true });
+        } else {
+          void promptSecurityQuestions(password, creating);
+        }
       } catch (caught) {
         setVaultError(caught);
+        if (!creating) {
+          setUnlockFailures((count) => count + 1);
+        }
       } finally {
         setVaultBusy(false);
       }
     },
-    [vaultExists],
+    [promptSecurityQuestions, vaultExists],
   );
+
+  const handleVaultRecovered = useCallback(async (recovered: AccountSummary[]) => {
+    let nextLibrary = EMPTY_LIBRARY;
+    try {
+      nextLibrary = await bridge.getLibrary();
+    } catch {
+      // The library is optional; keep the empty one if it fails to load.
+    }
+    setAccounts(recovered);
+    setLibrary(nextLibrary);
+    setVaultExists(true);
+    setVaultError(null);
+    setUnlockFailures(0);
+    setActiveView("dashboard");
+    setPhase("ready");
+  }, []);
 
   const lockVault = useCallback(async () => {
     try {
@@ -306,13 +513,58 @@ function AppContent({ onLanguageChange }: AppContentProps) {
       setVaultError(null);
       setPlaySheet(null);
       setKeyAccount(null);
+      setOnboardingOpen(false);
+      setNotifications([]);
       setSafetyOpen(false);
+      setSecuritySetup(null);
+      setRecoverySetup(null);
+      pendingSecuritySetup.current = null;
+      setUnlockFailures(0);
       setActiveView("dashboard");
       setPhase("lock");
     } catch (caught) {
       notify("error", describeError(caught, t));
     }
   }, [notify, t]);
+
+  // The tray menu can lock the vault from the backend; mirror it in the UI.
+  useEffect(() => {
+    if (phase !== "ready" || !("__TAURI_INTERNALS__" in window)) {
+      return;
+    }
+    let cancelled = false;
+    let unlisten: (() => void) | undefined;
+    void import("@tauri-apps/api/event")
+      .then(({ listen }) => listen("vault-locked", () => void lockVault()))
+      .then((stop) => {
+        if (cancelled) {
+          stop();
+        } else {
+          unlisten = stop;
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, [phase, lockVault]);
+
+  const handleRecoverFromBackup = useCallback(
+    async (password: string) => {
+      setVaultBusy(true);
+      setVaultError(null);
+      try {
+        const recovered = await bridge.recoverVaultFromBackup(password);
+        await handleVaultRecovered(recovered);
+      } catch (caught) {
+        setVaultError(caught);
+      } finally {
+        setVaultBusy(false);
+      }
+    },
+    [handleVaultRecovered],
+  );
 
   // Idle auto-lock; the passphrase plus Argon2id remain the real defense.
   useEffect(() => {
@@ -356,6 +608,30 @@ function AppContent({ onLanguageChange }: AppContentProps) {
     };
   }, [phase, lockVault]);
 
+  // The global hotkey can toggle the clicker while AltHive is in the background.
+  useEffect(() => {
+    if (phase !== "ready") {
+      return;
+    }
+    let cancelled = false;
+    const load = () => {
+      bridge
+        .getAutoClickerStatus()
+        .then((status) => {
+          if (!cancelled) {
+            setAutoStatus(status);
+          }
+        })
+        .catch(() => undefined);
+    };
+    load();
+    const timer = window.setInterval(load, 1000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [phase]);
+
   // One explicit update check per session when the user allows it.
   useEffect(() => {
     if (phase !== "ready" || !settings.checkUpdates) {
@@ -382,6 +658,52 @@ function AppContent({ onLanguageChange }: AppContentProps) {
     },
     [onLanguageChange],
   );
+
+  // In-app keyboard shortcuts; global OS shortcuts stay limited to the auto clicker.
+  useEffect(() => {
+    if (phase !== "ready") {
+      return;
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      const bindings = settingsRef.current.shortcuts ?? DEFAULT_KEYBINDINGS;
+      const target = event.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      const typing =
+        tag === "input" ||
+        tag === "textarea" ||
+        tag === "select" ||
+        target?.isContentEditable === true;
+      const dialogOpen = document.querySelector("dialog[open]") !== null;
+      const trigger = (binding: string, action: () => void): boolean => {
+        if (!matchesBinding(binding, event)) {
+          return false;
+        }
+        if (!bindingHasCommandModifier(binding) && (typing || dialogOpen)) {
+          return false;
+        }
+        event.preventDefault();
+        action();
+        return true;
+      };
+      if (trigger(bindings.commandPalette, () => setShowPalette(true))) {
+        return;
+      }
+      if (
+        trigger(bindings.searchAccounts, () => {
+          setActiveView("accounts");
+          setFocusSearchSignal((value) => value + 1);
+        })
+      ) {
+        return;
+      }
+      if (trigger(bindings.lockVault, () => void lockVault())) {
+        return;
+      }
+      trigger(bindings.showShortcuts, () => setShowShortcuts(true));
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [phase, lockVault]);
 
   const openAddAccount = useCallback(() => {
     setActiveView("accounts");
@@ -429,6 +751,9 @@ function AppContent({ onLanguageChange }: AppContentProps) {
             account.userId === result.account.userId ? result.account : account,
           ),
         );
+        if (result.warning) {
+          notify("info", t("accounts.lowEndWarning"));
+        }
         if (request.game) {
           try {
             await bridge.recordRecent(request.game);
@@ -507,13 +832,18 @@ function AppContent({ onLanguageChange }: AppContentProps) {
     updateInfo.updateAvailable &&
     !updateDismissed &&
     updateInfo.latestVersion !== settings.skippedUpdateVersion;
+  const clickerSecondsLeft =
+    autoStatus?.running && autoStatus.remainingMs !== null
+      ? Math.ceil(autoStatus.remainingMs / 1000)
+      : null;
 
-  async function openUpdateDownload() {
-    if (!updateInfo?.downloadUrl) {
+  async function confirmUpdateInstall() {
+    if (!installPrompt?.downloadUrl) {
       return;
     }
     try {
-      await bridge.openExternalLink(updateInfo.downloadUrl);
+      await bridge.openExternalLink(installPrompt.downloadUrl);
+      setInstallPrompt(null);
     } catch (caught) {
       notify("error", describeError(caught, t));
     }
@@ -589,7 +919,11 @@ function AppContent({ onLanguageChange }: AppContentProps) {
         vaultExists={vaultExists}
         busy={vaultBusy}
         error={vaultError ? describeError(vaultError, t) : null}
+        failedAttempts={unlockFailures}
+        corrupt={vaultError instanceof BridgeError && vaultError.code === "VAULT_CORRUPT"}
         onSubmit={(password) => void handleVaultSubmit(password)}
+        onRecoverFromBackup={(password) => void handleRecoverFromBackup(password)}
+        onRecovered={(recovered) => void handleVaultRecovered(recovered)}
         onSafety={() => setSafetyOpen(true)}
       />
     );
@@ -598,6 +932,25 @@ function AppContent({ onLanguageChange }: AppContentProps) {
   if (!capabilities) {
     return null;
   }
+  const closeOnboarding = () => {
+    setOnboardingOpen(false);
+    setOnboardingDismissed(true);
+    setOnboardingSeen(true);
+    try {
+      window.localStorage.setItem(ONBOARDING_STORAGE_KEY, "1");
+    } catch {
+      // A full or blocked storage must not keep the guide open.
+    }
+  };
+  // New users see the guide once, after the first unlock and setup prompts.
+  const onboardingVisible =
+    onboardingOpen ||
+    (phase === "ready" &&
+      !onboardingSeen &&
+      !onboardingDismissed &&
+      accounts.length === 0 &&
+      recoverySetup === null &&
+      securitySetup === null);
   const safeCapabilities: CapabilityReport = capabilities;
   const activeItem = NAV_ITEMS.find((item) => item.key === activeView) ?? NAV_ITEMS[0]!;
 
@@ -607,6 +960,7 @@ function AppContent({ onLanguageChange }: AppContentProps) {
         return (
           <DashboardView
             accounts={accounts}
+            presence={presence}
             library={library}
             capabilities={safeCapabilities}
             settings={settings}
@@ -623,8 +977,11 @@ function AppContent({ onLanguageChange }: AppContentProps) {
         return (
           <AccountsView
             accounts={accounts}
+            presence={presence}
             simpleMode={settings.simpleMode}
+            autoClearClipboard={settings.clearClipboardAfterSave}
             openAddSignal={addAccountSignal}
+            focusSearchSignal={focusSearchSignal}
             onAccountsChange={setAccounts}
             onNotify={notify}
             onPlayAccount={(account) => openPlaySheet(null, account)}
@@ -751,6 +1108,18 @@ function AppContent({ onLanguageChange }: AppContentProps) {
             </ul>
           </nav>
           <div className="sidebar-footer">
+            <button
+              type="button"
+              className="sidebar-shortcuts"
+              onClick={() => setShowShortcuts(true)}
+            >
+              <span>{t("shortcuts.title")}</span>
+              <KeyCombo
+                combo={(settings.shortcuts ?? DEFAULT_KEYBINDINGS).showShortcuts}
+                platform={safeCapabilities.platform}
+                size="sm"
+              />
+            </button>
             <div className="vault-state">
               <span className="status-dot" aria-hidden="true" />
               <span>{t("app.vaultUnlocked")}</span>
@@ -764,11 +1133,35 @@ function AppContent({ onLanguageChange }: AppContentProps) {
               <h1 className="topbar-title truncate">{t(activeItem.labelKey)}</h1>
               <p className="topbar-subtitle truncate">{t(activeItem.subtitleKey)}</p>
             </div>
-            <button type="button" className="btn btn-sm" onClick={() => void lockVault()}>
-              <IconLock size={15} />
-              {t("app.lock")}
-            </button>
+            <div className="topbar-actions">
+              <button
+                type="button"
+                className="btn btn-sm btn-icon"
+                aria-label={t("onboarding.open")}
+                title={t("onboarding.open")}
+                onClick={() => setOnboardingOpen(true)}
+              >
+                <IconInfo size={16} />
+              </button>
+              <NotificationBell
+                items={notifications}
+                onMarkAllRead={() =>
+                  setNotifications((previous) =>
+                    previous.map((item) => (item.read ? item : { ...item, read: true })),
+                  )
+                }
+                onClear={() => setNotifications([])}
+                onOpenAccounts={() => navigateTo("accounts")}
+              />
+              <button type="button" className="btn btn-sm" onClick={() => void lockVault()}>
+                <IconLock size={15} />
+                {t("app.lock")}
+              </button>
+            </div>
           </header>
+          {onboardingVisible ? (
+            <OnboardingModal onClose={closeOnboarding} onNavigate={navigateTo} />
+          ) : null}
           <main id="main-content" tabIndex={-1} className="content">
             {showUpdateBanner && updateInfo ? (
               <div className="update-banner" role="status">
@@ -782,7 +1175,7 @@ function AppContent({ onLanguageChange }: AppContentProps) {
                 <button
                   type="button"
                   className="btn btn-sm btn-primary"
-                  onClick={() => void openUpdateDownload()}
+                  onClick={() => setInstallPrompt(updateInfo)}
                 >
                   {t("updates.getUpdate")}
                 </button>
@@ -812,7 +1205,6 @@ function AppContent({ onLanguageChange }: AppContentProps) {
         <PlaySheet
           accounts={accounts}
           library={library}
-          simpleMode={settings.simpleMode}
           initialGame={playSheet.game}
           initialAccount={playSheet.account}
           onClose={() => setPlaySheet(null)}
@@ -832,6 +1224,7 @@ function AppContent({ onLanguageChange }: AppContentProps) {
       {keyAccount ? (
         <UpdateKeyModal
           account={keyAccount}
+          autoClearClipboard={settings.clearClipboardAfterSave}
           onClose={() => setKeyAccount(null)}
           onSaved={handleKeySaved}
         />
@@ -848,6 +1241,90 @@ function AppContent({ onLanguageChange }: AppContentProps) {
           busy={launching}
           onConfirm={() => void executeLaunch(launchConfirm)}
           onClose={() => setLaunchConfirm(null)}
+        />
+      ) : null}
+
+      {autoStatus?.running ? (
+        <div className="autoclicker-pill" role="status" aria-live="polite">
+          <span className="autoclicker-pill-dot" aria-hidden="true" />
+          <span className="text-sm font-medium">{t("auto.clickerOn")}</span>
+          {clickerSecondsLeft !== null ? (
+            <span className="text-xs text-muted">
+              {t("auto.timeLeft", { seconds: clickerSecondsLeft })}
+            </span>
+          ) : null}
+          <KeyCombo combo={autoStatus.hotkey} platform={safeCapabilities.platform} size="sm" />
+        </div>
+      ) : null}
+
+      {recoverySetup ? (
+        <RecoveryKeyModal
+          code={recoverySetup.code}
+          onboarding={recoverySetup.onboarding}
+          onClose={() => {
+            setRecoverySetup(null);
+            const pending = pendingSecuritySetup.current;
+            pendingSecuritySetup.current = null;
+            if (pending) {
+              void promptSecurityQuestions(pending.password, pending.created);
+            }
+          }}
+        />
+      ) : null}
+
+      {securitySetup ? (
+        <SecurityQuestionsModal
+          configured={false}
+          password={securitySetup.password}
+          onboarding
+          onClose={() => setSecuritySetup(null)}
+          onDone={() => {
+            setSecuritySetup(null);
+            notify("success", t("security.saved"));
+          }}
+        />
+      ) : null}
+
+      {installPrompt ? (
+        <UpdateInstallModal
+          currentVersion={installPrompt.currentVersion}
+          latestVersion={installPrompt.latestVersion ?? ""}
+          notes={installPrompt.releaseNotes}
+          onConfirm={() => void confirmUpdateInstall()}
+          onClose={() => setInstallPrompt(null)}
+        />
+      ) : null}
+
+      {whatsNew ? (
+        <WhatsNewModal
+          version={whatsNew.version}
+          previousVersion={whatsNew.previousVersion}
+          notes={whatsNew.notes}
+          onClose={() => setWhatsNew(null)}
+        />
+      ) : null}
+
+      {showShortcuts ? (
+        <ShortcutsModal
+          bindings={settings.shortcuts ?? DEFAULT_KEYBINDINGS}
+          platform={safeCapabilities.platform}
+          onOpenSettings={() => {
+            setShowShortcuts(false);
+            navigateTo("settings");
+          }}
+          onClose={() => setShowShortcuts(false)}
+        />
+      ) : null}
+
+      {showPalette ? (
+        <CommandPalette
+          pages={NAV_ITEMS.map((item) => ({ key: item.key, label: t(item.labelKey) }))}
+          accounts={accounts}
+          onNavigate={navigateTo}
+          onOpenAccounts={() => navigateTo("accounts")}
+          onShowShortcuts={() => setShowShortcuts(true)}
+          onOpenAutoClicker={() => navigateTo("settings")}
+          onClose={() => setShowPalette(false)}
         />
       ) : null}
 
