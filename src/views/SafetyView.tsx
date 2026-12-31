@@ -1,11 +1,13 @@
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 
 import { bridge } from "../bridge";
 import { IconArrowLeft, IconLock, IconShield } from "../components/icons";
+import { RecoveryKeyModal, RecoveryKeySetupModal } from "../components/RecoveryKeyModal";
+import { SecurityQuestionsModal } from "../components/SecurityQuestionsModal";
 import { Modal, Notice, Spinner } from "../components/ui";
 import { describeError, useT } from "../i18n";
 import { checkPassword } from "../passwordPolicy";
-import type { AppSettings, CapabilityReport } from "../types";
+import type { AppSettings, CapabilityReport, RecoveryStatus } from "../types";
 
 interface SafetyViewProps {
   settings: AppSettings;
@@ -164,6 +166,28 @@ export function SafetyView({
   const { t } = useT();
   const [changeModal, setChangeModal] = useState<"change" | "upgrade" | null>(null);
   const [saving, setSaving] = useState(false);
+  const [securityStatus, setSecurityStatus] = useState<RecoveryStatus | null>(null);
+  const [securityModal, setSecurityModal] = useState(false);
+  const [recoverySetupOpen, setRecoverySetupOpen] = useState(false);
+  const [recoveryCode, setRecoveryCode] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (standalone) {
+      return;
+    }
+    let cancelled = false;
+    bridge
+      .getRecoveryStatus()
+      .then((result) => {
+        if (!cancelled) {
+          setSecurityStatus(result);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [standalone]);
 
   async function saveSettings(patch: Partial<AppSettings>) {
     setSaving(true);
@@ -196,7 +220,7 @@ export function SafetyView({
             <IconLock size={18} />
           </span>
         </div>
-        <div className="flex flex-col gap-3 p-4">
+        <div className="flex flex-col gap-4 p-4">
           <p className="text-xs text-muted">{t("safety.autoLockHint")}</p>
           <div className="field max-w-[260px]">
             <label className="field-label" htmlFor="safety-auto-lock">
@@ -232,6 +256,58 @@ export function SafetyView({
         </div>
       </section>
 
+      {!standalone ? (
+        <section className="panel" aria-labelledby="safety-recovery-key-heading">
+          <div className="panel-header">
+            <h2 id="safety-recovery-key-heading" className="panel-title">
+              {t("recoveryKey.panelTitle")}
+            </h2>
+            <span className="action-icon" aria-hidden="true">
+              <IconShield size={18} />
+            </span>
+          </div>
+          <div className="flex flex-col gap-4 p-4">
+            <p className="text-xs text-muted">{t("recoveryKey.panelHint")}</p>
+            <p className="text-sm">
+              {securityStatus?.recoveryKeyConfigured
+                ? t("recoveryKey.configured")
+                : t("recoveryKey.notConfigured")}
+            </p>
+            <div>
+              <button type="button" className="btn" onClick={() => setRecoverySetupOpen(true)}>
+                {securityStatus?.recoveryKeyConfigured
+                  ? t("recoveryKey.regenerate")
+                  : t("recoveryKey.create")}
+              </button>
+            </div>
+          </div>
+        </section>
+      ) : null}
+
+      {!standalone ? (
+        <section className="panel" aria-labelledby="safety-security-heading">
+          <div className="panel-header">
+            <h2 id="safety-security-heading" className="panel-title">
+              {t("security.title")}
+            </h2>
+            <span className="action-icon" aria-hidden="true">
+              <IconShield size={18} />
+            </span>
+          </div>
+          <div className="flex flex-col gap-4 p-4">
+            <p className="text-xs text-muted">{t("security.panelHint")}</p>
+            <p className="text-sm">
+              {securityStatus?.configured ? t("security.configured") : t("security.notConfigured")}
+            </p>
+            <div>
+              <button type="button" className="btn" onClick={() => setSecurityModal(true)}>
+                {securityStatus?.configured ? t("security.change") : t("security.setup")}
+              </button>
+            </div>
+          </div>
+        </section>
+      ) : null}
+
       <section className="panel" aria-labelledby="safety-passphrase-heading">
         <div className="panel-header">
           <h2 id="safety-passphrase-heading" className="panel-title">
@@ -241,7 +317,7 @@ export function SafetyView({
             <IconShield size={18} />
           </span>
         </div>
-        <div className="flex flex-col gap-3 p-4">
+        <div className="flex flex-col gap-4 p-4">
           {capabilities?.vaultUpgradeAvailable ? (
             <div className="notice notice-warning">
               <div className="min-w-0 flex-1">
@@ -312,6 +388,36 @@ export function SafetyView({
           onClose={() => setChangeModal(null)}
           onDone={() => onNotify("success", t("safety.changed"))}
         />
+      ) : null}
+      {securityModal ? (
+        <SecurityQuestionsModal
+          configured={securityStatus?.configured ?? false}
+          onClose={() => setSecurityModal(false)}
+          onDone={() => {
+            setSecurityStatus((previous) => ({
+              configured: true,
+              questionIds: previous?.questionIds ?? ["first_pet", "first_job", "favorite_food"],
+              recoveryKeyConfigured: previous?.recoveryKeyConfigured ?? false,
+            }));
+            onNotify("success", t("security.saved"));
+          }}
+        />
+      ) : null}
+      {recoverySetupOpen ? (
+        <RecoveryKeySetupModal
+          onClose={() => setRecoverySetupOpen(false)}
+          onCreated={(code) => {
+            setRecoverySetupOpen(false);
+            setRecoveryCode(code);
+            setSecurityStatus((previous) =>
+              previous ? { ...previous, recoveryKeyConfigured: true } : previous,
+            );
+            onNotify("success", t("recoveryKey.created"));
+          }}
+        />
+      ) : null}
+      {recoveryCode ? (
+        <RecoveryKeyModal code={recoveryCode} onClose={() => setRecoveryCode(null)} />
       ) : null}
     </div>
   );

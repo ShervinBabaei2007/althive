@@ -13,6 +13,8 @@ interface AccountFormModalProps {
   account?: AccountSummary;
   existingGroups: string[];
   simpleMode: boolean;
+  /** Clear the system clipboard after a key is saved (user setting). */
+  autoClearClipboard?: boolean;
   onClose: () => void;
   onSaved: (account: AccountSummary, mode: "add" | "edit") => void;
   /** No-login path chosen from the add helper. */
@@ -47,11 +49,118 @@ function KeyStepsPanel() {
   );
 }
 
+/**
+ * Masked account-key field shared by both key dialogs.
+ * The key stays hidden unless the user asks to see it, and can be pasted
+ * without ever appearing on screen.
+ */
+function SecretKeyField({
+  id,
+  value,
+  onChange,
+  invalid,
+  describedBy,
+  autoFocus = false,
+  allowClearClipboard = false,
+}: {
+  id: string;
+  value: string;
+  onChange: (value: string) => void;
+  invalid?: boolean;
+  describedBy: string;
+  autoFocus?: boolean;
+  allowClearClipboard?: boolean;
+}) {
+  const { t } = useT();
+  const [visible, setVisible] = useState(false);
+  const [pasteError, setPasteError] = useState<string | null>(null);
+  const [clipboardCleared, setClipboardCleared] = useState(false);
+
+  async function pasteKey() {
+    setPasteError(null);
+    try {
+      const text = await navigator.clipboard.readText();
+      if (!text.trim()) {
+        return;
+      }
+      onChange(text.trim());
+      setVisible(false);
+    } catch {
+      setPasteError(t("accounts.pasteFailed"));
+    }
+  }
+
+  async function clearClipboard() {
+    try {
+      await navigator.clipboard.writeText("");
+      setClipboardCleared(true);
+    } catch {
+      setClipboardCleared(false);
+    }
+  }
+
+  return (
+    <div className="field">
+      <label className="field-label" htmlFor={id}>
+        {t("accounts.token")}
+      </label>
+      <input
+        id={id}
+        className="input font-mono"
+        type={visible ? "text" : "password"}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        placeholder={t("accounts.tokenPlaceholder")}
+        autoComplete="off"
+        spellCheck={false}
+        aria-invalid={invalid ? true : undefined}
+        aria-describedby={describedBy}
+        autoFocus={autoFocus}
+        required
+      />
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          className="btn btn-sm"
+          onClick={() => setVisible((current) => !current)}
+          aria-pressed={visible}
+          aria-label={visible ? t("accounts.hideKey") : t("accounts.showKey")}
+        >
+          {visible ? t("accounts.hideKey") : t("accounts.showKey")}
+        </button>
+        <button type="button" className="btn btn-sm" onClick={() => void pasteKey()}>
+          {t("accounts.pasteKey")}
+        </button>
+        {allowClearClipboard ? (
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => void clearClipboard()}
+          >
+            {t("accounts.clearClipboard")}
+          </button>
+        ) : null}
+        {clipboardCleared ? (
+          <span className="text-xs text-success" role="status">
+            {t("accounts.clipboardCleared")}
+          </span>
+        ) : null}
+      </div>
+      {pasteError ? (
+        <p className="field-error" role="alert">
+          {pasteError}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 export function AccountFormModal({
   mode,
   account,
   existingGroups,
   simpleMode,
+  autoClearClipboard = false,
   onClose,
   onSaved,
   onOpenInRoblox,
@@ -63,10 +172,43 @@ export function AccountFormModal({
   const [alias, setAlias] = useState(account?.alias ?? "");
   const [group, setGroup] = useState(account?.group ?? "");
   const [description, setDescription] = useState(account?.description ?? "");
+  const [tagsInput, setTagsInput] = useState((account?.tags ?? []).join(", "));
+  const [customFields, setCustomFields] = useState<{ key: string; value: string }[]>(
+    Object.entries(account?.fields ?? {}).map(([key, value]) => ({ key, value })),
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fieldError, setFieldError] = useState<string | null>(null);
   const [clipboardCleared, setClipboardCleared] = useState(false);
+
+  function parsedTags(): string[] {
+    return tagsInput
+      .split(",")
+      .map((tag) => tag.trim())
+      .filter(Boolean);
+  }
+
+  function parsedFields(): Record<string, string> {
+    const fields: Record<string, string> = {};
+    for (const row of customFields) {
+      const key = row.key.trim();
+      if (key) {
+        fields[key] = row.value;
+      }
+    }
+    return fields;
+  }
+
+  async function clearClipboardAfterSave() {
+    if (!autoClearClipboard) {
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText("");
+    } catch {
+      // Clipboard access is optional; saving still succeeds without it.
+    }
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -85,11 +227,22 @@ export function AccountFormModal({
           alias,
           group,
           description,
+          tags: parsedTags(),
+          fields: parsedFields(),
         });
+        // Clear the pasted key from React state as soon as it is saved.
+        setToken("");
+        await clearClipboardAfterSave();
         onSaved(saved, "add");
         setStep("done");
       } else if (account) {
-        saved = await bridge.updateAccount(account.userId, { alias, group, description });
+        saved = await bridge.updateAccount(account.userId, {
+          alias,
+          group,
+          description,
+          tags: parsedTags(),
+          fields: parsedFields(),
+        });
         onSaved(saved, "edit");
         onClose();
       } else {
@@ -206,37 +359,27 @@ export function AccountFormModal({
         {mode === "add" ? (
           <>
             <KeyStepsPanel />
-            <div className="field">
-              <label className="field-label" htmlFor="account-token">
-                {t("accounts.token")}
-              </label>
-              <textarea
-                id="account-token"
-                className="textarea font-mono"
-                value={token}
-                onChange={(event) => {
-                  setToken(event.target.value);
-                  if (fieldError) {
-                    setFieldError(null);
-                  }
-                }}
-                placeholder={t("accounts.tokenPlaceholder")}
-                autoComplete="off"
-                spellCheck={false}
-                aria-invalid={fieldError ? true : undefined}
-                aria-describedby="account-token-hint"
-                autoFocus
-                required
-              />
-              {fieldError ? (
-                <p className="field-error" role="alert">
-                  {fieldError}
-                </p>
-              ) : null}
-              <p id="account-token-hint" className="field-hint">
-                {t("accounts.tokenHint")}
+            <SecretKeyField
+              id="account-token"
+              value={token}
+              onChange={(next) => {
+                setToken(next);
+                if (fieldError) {
+                  setFieldError(null);
+                }
+              }}
+              invalid={fieldError !== null}
+              describedBy="account-token-hint"
+              autoFocus
+            />
+            {fieldError ? (
+              <p className="field-error" role="alert">
+                {fieldError}
               </p>
-            </div>
+            ) : null}
+            <p id="account-token-hint" className="field-hint">
+              {t("accounts.tokenHint")}
+            </p>
           </>
         ) : null}
 
@@ -253,6 +396,22 @@ export function AccountFormModal({
             maxLength={120}
             autoComplete="off"
           />
+        </div>
+
+        <div className="field">
+          <label className="field-label" htmlFor="account-tags">
+            {t("accounts.tags")}
+          </label>
+          <input
+            id="account-tags"
+            className="input"
+            value={tagsInput}
+            onChange={(event) => setTagsInput(event.target.value)}
+            placeholder={t("accounts.tagsPlaceholder")}
+            maxLength={200}
+            autoComplete="off"
+          />
+          <p className="field-hint">{t("accounts.tagsHint")}</p>
         </div>
 
         {!simpleMode ? (
@@ -293,6 +452,67 @@ export function AccountFormModal({
                   maxLength={500}
                 />
               </div>
+
+              <div className="field">
+                <span className="field-label">{t("accounts.customFields")}</span>
+                <p className="field-hint">{t("accounts.customFieldsHint")}</p>
+                {customFields.map((row, index) => (
+                  <div className="flex items-start gap-2" key={index}>
+                    <input
+                      className="input"
+                      value={row.key}
+                      maxLength={40}
+                      placeholder={t("accounts.fieldName")}
+                      aria-label={t("accounts.fieldName")}
+                      onChange={(event) =>
+                        setCustomFields((previous) =>
+                          previous.map((entry, entryIndex) =>
+                            entryIndex === index ? { ...entry, key: event.target.value } : entry,
+                          ),
+                        )
+                      }
+                    />
+                    <input
+                      className="input"
+                      value={row.value}
+                      maxLength={500}
+                      placeholder={t("accounts.fieldValue")}
+                      aria-label={t("accounts.fieldValue")}
+                      onChange={(event) =>
+                        setCustomFields((previous) =>
+                          previous.map((entry, entryIndex) =>
+                            entryIndex === index ? { ...entry, value: event.target.value } : entry,
+                          ),
+                        )
+                      }
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() =>
+                        setCustomFields((previous) =>
+                          previous.filter((_, entryIndex) => entryIndex !== index),
+                        )
+                      }
+                      aria-label={t("accounts.removeField")}
+                    >
+                      {t("app.remove")}
+                    </button>
+                  </div>
+                ))}
+                <div>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    disabled={customFields.length >= 12}
+                    onClick={() =>
+                      setCustomFields((previous) => [...previous, { key: "", value: "" }])
+                    }
+                  >
+                    {t("accounts.addField")}
+                  </button>
+                </div>
+              </div>
             </div>
           </details>
         ) : null}
@@ -303,12 +523,19 @@ export function AccountFormModal({
 
 interface UpdateKeyModalProps {
   account: AccountSummary;
+  /** Clear the system clipboard after a key is saved (user setting). */
+  autoClearClipboard?: boolean;
   onClose: () => void;
   onSaved: (account: AccountSummary) => void;
 }
 
 /** Replaces an expired or stale account key; the backend verifies it first. */
-export function UpdateKeyModal({ account, onClose, onSaved }: UpdateKeyModalProps) {
+export function UpdateKeyModal({
+  account,
+  autoClearClipboard = false,
+  onClose,
+  onSaved,
+}: UpdateKeyModalProps) {
   const { t } = useT();
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
@@ -326,6 +553,15 @@ export function UpdateKeyModal({ account, onClose, onSaved }: UpdateKeyModalProp
     setBusy(true);
     try {
       const saved = await bridge.updateAccountKey(account.userId, token.trim());
+      // Clear the pasted key from React state before the dialog closes.
+      setToken("");
+      if (autoClearClipboard) {
+        try {
+          await navigator.clipboard.writeText("");
+        } catch {
+          // Clipboard access is optional; saving still succeeds without it.
+        }
+      }
       onSaved(saved);
       onClose();
     } catch (caught) {
@@ -355,37 +591,28 @@ export function UpdateKeyModal({ account, onClose, onSaved }: UpdateKeyModalProp
         {error ? <Notice kind="error">{error}</Notice> : null}
         <p className="text-xs leading-relaxed text-muted">{t("accounts.keyUpdateHint")}</p>
 
-        <div className="field">
-          <label className="field-label" htmlFor="update-account-key">
-            {t("accounts.token")}
-          </label>
-          <textarea
-            id="update-account-key"
-            className="textarea font-mono"
-            value={token}
-            onChange={(event) => {
-              setToken(event.target.value);
-              if (fieldError) {
-                setFieldError(null);
-              }
-            }}
-            placeholder={t("accounts.tokenPlaceholder")}
-            autoComplete="off"
-            spellCheck={false}
-            aria-invalid={fieldError ? true : undefined}
-            aria-describedby="update-account-key-hint"
-            autoFocus
-            required
-          />
-          {fieldError ? (
-            <p className="field-error" role="alert">
-              {fieldError}
-            </p>
-          ) : null}
-          <p id="update-account-key-hint" className="field-hint">
-            {t("accounts.tokenHint")}
+        <SecretKeyField
+          id="update-account-key"
+          value={token}
+          onChange={(next) => {
+            setToken(next);
+            if (fieldError) {
+              setFieldError(null);
+            }
+          }}
+          invalid={fieldError !== null}
+          describedBy="update-account-key-hint"
+          autoFocus
+          allowClearClipboard
+        />
+        {fieldError ? (
+          <p className="field-error" role="alert">
+            {fieldError}
           </p>
-        </div>
+        ) : null}
+        <p id="update-account-key-hint" className="field-hint">
+          {t("accounts.tokenHint")}
+        </p>
 
         <KeyStepsPanel />
       </form>

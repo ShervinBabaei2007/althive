@@ -19,3 +19,8 @@ export async function chooseBackupDestination(): Promise<string | null> {
 export async function chooseDiagnosticsDestination(): Promise<string | null> {
   return save({ defaultPath: "althive-diagnostics.txt", filters: REPORT_FILTER });
 }
+
+export async function chooseBackupFolder(): Promise<string | null> {
+  const selected = await open({ multiple: false, directory: true });
+  return typeof selected === "string" ? selected : null;
+}

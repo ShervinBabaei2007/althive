@@ -23,17 +23,24 @@ import {
   IconSearch,
   IconShield,
 } from "../components/icons";
-import { ConfirmModal, EmptyState, Notice, Spinner } from "../components/ui";
+import { PresenceBadge } from "../components/PresenceBadge";
+import { ConfirmModal, EmptyState, Modal, Notice, Spinner } from "../components/ui";
 import { displayNameOf, formatRelative, initialsOf } from "../format";
 import { describeError, useT } from "../i18n";
-import type { AccountSummary, ValidationBatchResult } from "../types";
+import { useAvatars } from "../useAvatars";
+import type { AccountSummary, UserPresence, ValidationBatchResult } from "../types";
 
 type NotifyKind = "success" | "error" | "info";
 
 interface AccountsViewProps {
   accounts: AccountSummary[];
+  presence: Record<number, UserPresence>;
   simpleMode: boolean;
+  /** Clear the system clipboard after a new key is saved. */
+  autoClearClipboard?: boolean;
   openAddSignal: number;
+  /** Bumped by Ctrl/Cmd+F to focus the search box. */
+  focusSearchSignal: number;
   onAccountsChange: (accounts: AccountSummary[]) => void;
   onNotify: (kind: NotifyKind, message: string) => void;
   /** Opens the shared Play sheet with this account preselected. */
@@ -127,8 +134,13 @@ function MoreMenu({ name, showCheck, onEdit, onUpdateKey, onCheck, onRemove }: M
 
 interface AccountCardProps {
   account: AccountSummary;
+  avatar?: string;
+  presence?: UserPresence;
   validating: boolean;
   language: string;
+  selectionMode?: boolean;
+  selected?: boolean;
+  onToggleSelect?: (account: AccountSummary) => void;
   onPlay: (account: AccountSummary) => void;
   onEdit: (account: AccountSummary) => void;
   onValidate: (account: AccountSummary) => void;
@@ -138,8 +150,13 @@ interface AccountCardProps {
 
 const AccountCard = memo(function AccountCard({
   account,
+  avatar,
+  presence,
   validating,
   language,
+  selectionMode = false,
+  selected = false,
+  onToggleSelect,
   onPlay,
   onEdit,
   onValidate,
@@ -152,10 +169,18 @@ const AccountCard = memo(function AccountCard({
     account.displayName && account.displayName !== account.username
       ? `${account.username} · ${account.displayName}`
       : account.username;
+  const inUse = presence !== undefined && presence.presenceType > 0;
   const lastPlayed = formatRelative(account.lastUsedAt, language);
+  const inUseText = presence?.lastLocation
+    ? t("accounts.inUseGame", { game: presence.lastLocation })
+    : t("accounts.inUseNow");
 
-  const statusBadge =
-    account.health === "healthy" ? (
+  const statusBadge = inUse ? (
+    <span className="badge badge-inuse">
+      <span className="presence-dot" aria-hidden="true" />
+      {t("accounts.health.inUse")}
+    </span>
+  ) : account.health === "healthy" ? (
       <span className="badge badge-healthy">
         <IconCheck size={12} />
         {t("accounts.health.healthy")}
@@ -172,27 +197,56 @@ const AccountCard = memo(function AccountCard({
       </span>
     );
 
+  const fieldPreview = Object.entries(account.fields ?? {})
+    .slice(0, 2)
+    .map(([key, value]) => `${key}: ${value}`)
+    .join(" · ");
+
   return (
-    <article className="account-card">
+    <article className={`account-card ${selected ? "account-card-selected" : ""}`}>
       <div className="account-card-top">
-        <span className="avatar">{initialsOf(account)}</span>
+        {selectionMode ? (
+          <input
+            type="checkbox"
+            className="mt-1 h-5 w-5 shrink-0"
+            checked={selected}
+            onChange={() => onToggleSelect?.(account)}
+            aria-label={`${t("accounts.selectAccount")} ${name}`}
+          />
+        ) : null}
+        {avatar ? (
+          <img className="avatar avatar-img" src={avatar} alt="" />
+        ) : (
+          <span className="avatar">{initialsOf(account)}</span>
+        )}
         <div className="account-card-info">
           <div className="account-card-name">{name}</div>
           <div className="account-card-meta">
             @{subtitle}
             {account.group ? ` · ${account.group}` : ""}
           </div>
-          <div className="account-card-badges">{statusBadge}</div>
+          <div className="account-card-badges">
+            {statusBadge}
+            {inUse ? null : <PresenceBadge presence={presence} />}
+            {(account.tags ?? []).map((tag) => (
+              <span key={tag} className="badge badge-neutral">
+                #{tag}
+              </span>
+            ))}
+          </div>
         </div>
       </div>
 
       {account.description ? (
         <p className="truncate text-xs text-muted">{account.description}</p>
       ) : null}
+      {fieldPreview ? <p className="truncate text-xs text-faint">{fieldPreview}</p> : null}
       <p className="text-xs text-faint">
-        {lastPlayed
-          ? t("accounts.lastPlayed", { time: lastPlayed })
-          : t("accounts.notPlayedYet")}
+        {inUse
+          ? inUseText
+          : lastPlayed
+            ? t("accounts.lastPlayed", { time: lastPlayed })
+            : t("accounts.notPlayedYet")}
       </p>
 
       <div className="account-card-actions">
@@ -257,8 +311,11 @@ const AccountCard = memo(function AccountCard({
 
 export function AccountsView({
   accounts,
+  presence,
   simpleMode,
+  autoClearClipboard = false,
   openAddSignal,
+  focusSearchSignal,
   onAccountsChange,
   onNotify,
   onPlayAccount,
@@ -266,9 +323,19 @@ export function AccountsView({
   onOpenInRoblox,
 }: AccountsViewProps) {
   const { t, lang } = useT();
+  const avatars = useAvatars(accounts);
+  const searchInput = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
   const deferredQuery = useDeferredValue(query);
   const [groupFilter, setGroupFilter] = useState("all");
+  const [tagFilter, setTagFilter] = useState("all");
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<ReadonlySet<number>>(new Set());
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkPrompt, setBulkPrompt] = useState<
+    { kind: "group" | "addTag" | "removeTag"; value: string } | null
+  >(null);
+  const [bulkRemoveOpen, setBulkRemoveOpen] = useState(false);
   const [formModal, setFormModal] = useState<
     { mode: "add" } | { mode: "edit"; account: AccountSummary } | null
   >(() => (openAddSignal > 0 ? { mode: "add" } : null));
@@ -277,13 +344,25 @@ export function AccountsView({
   const [validatingIds, setValidatingIds] = useState<ReadonlySet<number>>(new Set());
   const [validatingAll, setValidatingAll] = useState(false);
 
+  useEffect(() => {
+    if (focusSearchSignal > 0) {
+      searchInput.current?.focus();
+    }
+  }, [focusSearchSignal]);
+
   const groups = useMemo(
     () => Array.from(new Set(accounts.map((account) => account.group).filter(Boolean))).sort(),
     [accounts],
   );
 
+  const tags = useMemo(
+    () =>
+      Array.from(new Set(accounts.flatMap((account) => account.tags ?? []).filter(Boolean))).sort(),
+    [accounts],
+  );
   const activeGroupFilter =
     groupFilter === "all" || groups.includes(groupFilter) ? groupFilter : "all";
+  const activeTagFilter = tagFilter === "all" || tags.includes(tagFilter) ? tagFilter : "all";
 
   const filtered = useMemo(() => {
     const needle = deferredQuery.trim().toLowerCase();
@@ -291,17 +370,29 @@ export function AccountsView({
       if (activeGroupFilter !== "all" && account.group !== activeGroupFilter) {
         return false;
       }
+      if (
+        activeTagFilter !== "all" &&
+        !(account.tags ?? []).some((tag) => tag.toLowerCase() === activeTagFilter.toLowerCase())
+      ) {
+        return false;
+      }
       if (!needle) {
         return true;
       }
-      return (
-        [account.alias, account.username, account.displayName, account.group, account.description]
-          .join(" ")
-          .toLowerCase()
-          .includes(needle)
-      );
+      return [
+        account.alias,
+        account.username,
+        account.displayName,
+        account.group,
+        account.description,
+        ...(account.tags ?? []),
+        ...Object.entries(account.fields ?? {}).flatMap(([key, value]) => [key, value]),
+      ]
+        .join(" ")
+        .toLowerCase()
+        .includes(needle);
     });
-  }, [accounts, activeGroupFilter, deferredQuery]);
+  }, [accounts, activeGroupFilter, activeTagFilter, deferredQuery]);
 
   const mergeValidation = useCallback(
     (result: ValidationBatchResult) => {
@@ -393,11 +484,108 @@ export function AccountsView({
     }
   }
 
+  const selectedAccounts = useMemo(
+    () => accounts.filter((account) => selectedIds.has(account.userId)),
+    [accounts, selectedIds],
+  );
+
+  const toggleSelected = useCallback((account: AccountSummary) => {
+    setSelectedIds((previous) => {
+      const next = new Set(previous);
+      if (next.has(account.userId)) {
+        next.delete(account.userId);
+      } else {
+        next.add(account.userId);
+      }
+      return next;
+    });
+  }, []);
+
+  function toggleSelectionMode() {
+    setSelectionMode((value) => !value);
+    setSelectedIds(new Set());
+    setBulkPrompt(null);
+    setBulkRemoveOpen(false);
+  }
+
+  async function checkSelected() {
+    const ids = selectedAccounts.map((account) => account.userId);
+    if (ids.length === 0) {
+      return;
+    }
+    setBulkBusy(true);
+    try {
+      const result = await bridge.validateAccounts(ids);
+      mergeValidation(result);
+      handleValidationOutcome(result);
+    } catch (caught) {
+      onNotify("error", describeError(caught, t));
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
+  async function applyBulkPrompt() {
+    if (!bulkPrompt) {
+      return;
+    }
+    const value = bulkPrompt.value.trim();
+    if (!value) {
+      return;
+    }
+    const ids = selectedAccounts.map((account) => account.userId);
+    if (ids.length === 0) {
+      setBulkPrompt(null);
+      return;
+    }
+    setBulkBusy(true);
+    try {
+      const updated = await bridge.bulkUpdateAccounts(
+        ids,
+        bulkPrompt.kind === "group" ? value : null,
+        bulkPrompt.kind === "addTag" ? value : null,
+        bulkPrompt.kind === "removeTag" ? value : null,
+      );
+      const byId = new Map(updated.map((account) => [account.userId, account]));
+      onAccountsChange(accounts.map((account) => byId.get(account.userId) ?? account));
+      onNotify("success", t("accounts.bulkUpdated", { count: updated.length }));
+      setBulkPrompt(null);
+    } catch (caught) {
+      onNotify("error", describeError(caught, t));
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
+  async function confirmBulkRemove() {
+    const ids = selectedAccounts.map((account) => account.userId);
+    if (ids.length === 0) {
+      setBulkRemoveOpen(false);
+      return;
+    }
+    setBulkBusy(true);
+    try {
+      await bridge.removeAccounts(ids);
+      onAccountsChange(accounts.filter((account) => !selectedIds.has(account.userId)));
+      onNotify("success", t("accounts.bulkRemoved", { count: ids.length }));
+      setSelectedIds(new Set());
+      setBulkRemoveOpen(false);
+    } catch (caught) {
+      onNotify("error", describeError(caught, t));
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
   function handleSearchSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
   }
 
   const openAddModal = () => setFormModal({ mode: "add" });
+  const bulkRemoveNames = selectedAccounts
+    .slice(0, 10)
+    .map((account) => displayNameOf(account))
+    .join(", ") + (selectedAccounts.length > 10 ? "…" : "");
 
   return (
     <div className="flex flex-col gap-4">
@@ -406,6 +594,7 @@ export function AccountsView({
           <IconSearch size={17} />
           <form onSubmit={handleSearchSubmit} role="search">
             <input
+              ref={searchInput}
               className="input"
               type="search"
               value={query}
@@ -430,6 +619,21 @@ export function AccountsView({
             ))}
           </select>
         ) : null}
+        {tags.length > 0 ? (
+          <select
+            className="select w-auto min-w-[140px]"
+            value={activeTagFilter}
+            onChange={(event) => setTagFilter(event.target.value)}
+            aria-label={t("accounts.tagFilter")}
+          >
+            <option value="all">{t("accounts.allTags")}</option>
+            {tags.map((tag) => (
+              <option key={tag} value={tag}>
+                #{tag}
+              </option>
+            ))}
+          </select>
+        ) : null}
         <button
           type="button"
           className="btn"
@@ -439,6 +643,11 @@ export function AccountsView({
           {validatingAll ? <Spinner /> : <IconRefresh size={16} />}
           {t("accounts.validateAll")}
         </button>
+        {accounts.length > 0 ? (
+          <button type="button" className="btn" onClick={toggleSelectionMode}>
+            {selectionMode ? t("accounts.cancelSelection") : t("accounts.selectAccounts")}
+          </button>
+        ) : null}
         <button type="button" className="btn btn-primary" onClick={openAddModal}>
           <IconPlus size={17} />
           {t("accounts.add")}
@@ -446,6 +655,69 @@ export function AccountsView({
       </div>
 
       {validatingAll ? <Notice kind="info">{t("accounts.validating")}</Notice> : null}
+
+      {selectionMode ? (
+        <div className="bulk-bar" role="region" aria-label={t("accounts.bulkActions")}>
+          <span className="text-sm font-medium">
+            {t("accounts.selectedCount", { count: selectedAccounts.length })}
+          </span>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() =>
+              setSelectedIds((previous) =>
+                previous.size === filtered.length
+                  ? new Set()
+                  : new Set(filtered.map((account) => account.userId)),
+              )
+            }
+          >
+            {selectedIds.size === filtered.length && filtered.length > 0
+              ? t("accounts.selectNone")
+              : t("accounts.selectAll")}
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => void checkSelected()}
+            disabled={bulkBusy || selectedAccounts.length === 0}
+          >
+            {t("accounts.bulkCheck")}
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => setBulkPrompt({ kind: "group", value: "" })}
+            disabled={bulkBusy || selectedAccounts.length === 0}
+          >
+            {t("accounts.bulkMoveGroup")}
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => setBulkPrompt({ kind: "addTag", value: "" })}
+            disabled={bulkBusy || selectedAccounts.length === 0}
+          >
+            {t("accounts.bulkAddTag")}
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => setBulkPrompt({ kind: "removeTag", value: "" })}
+            disabled={bulkBusy || selectedAccounts.length === 0}
+          >
+            {t("accounts.bulkRemoveTag")}
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm btn-danger ml-auto"
+            onClick={() => setBulkRemoveOpen(true)}
+            disabled={bulkBusy || selectedAccounts.length === 0}
+          >
+            {t("accounts.bulkRemove")}
+          </button>
+        </div>
+      ) : null}
 
       {filtered.length === 0 ? (
         <div className="panel">
@@ -479,8 +751,13 @@ export function AccountsView({
             <AccountCard
               key={account.userId}
               account={account}
+              avatar={avatars[account.userId]}
+              presence={presence[account.userId]}
               validating={validatingIds.has(account.userId) || validatingAll}
               language={lang}
+              selectionMode={selectionMode}
+              selected={selectedIds.has(account.userId)}
+              onToggleSelect={toggleSelected}
               onPlay={onPlayAccount}
               onEdit={handleEditClick}
               onValidate={validateOne}
@@ -497,6 +774,7 @@ export function AccountsView({
           account={formModal.mode === "edit" ? formModal.account : undefined}
           existingGroups={groups}
           simpleMode={simpleMode}
+          autoClearClipboard={autoClearClipboard}
           onClose={() => setFormModal(null)}
           onOpenInRoblox={() => onOpenInRoblox(null)}
           onSaved={(saved, mode) => {
@@ -524,6 +802,79 @@ export function AccountsView({
             void confirmRemove();
           }}
           onClose={() => setRemoveTarget(null)}
+        />
+      ) : null}
+
+      {bulkPrompt ? (
+        <Modal
+          title={t(
+            bulkPrompt.kind === "group"
+              ? "accounts.bulkMoveGroup"
+              : bulkPrompt.kind === "addTag"
+                ? "accounts.bulkAddTag"
+                : "accounts.bulkRemoveTag",
+          )}
+          onClose={bulkBusy ? () => undefined : () => setBulkPrompt(null)}
+          footer={
+            <>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => setBulkPrompt(null)}
+                disabled={bulkBusy}
+              >
+                {t("app.cancel")}
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => void applyBulkPrompt()}
+                disabled={bulkBusy || !bulkPrompt.value.trim()}
+              >
+                {bulkBusy ? <Spinner /> : null}
+                {t("app.save")}
+              </button>
+            </>
+          }
+        >
+          <div className="flex flex-col gap-3">
+            <label className="field-label" htmlFor="bulk-prompt-input">
+              {t(
+                bulkPrompt.kind === "group"
+                  ? "accounts.group"
+                  : bulkPrompt.kind === "addTag"
+                    ? "accounts.tagName"
+                    : "accounts.tagName",
+              )}
+            </label>
+            <input
+              id="bulk-prompt-input"
+              className="input"
+              value={bulkPrompt.value}
+              autoFocus
+              maxLength={48}
+              onChange={(event) =>
+                setBulkPrompt((previous) =>
+                  previous ? { ...previous, value: event.target.value } : previous,
+                )
+              }
+            />
+          </div>
+        </Modal>
+      ) : null}
+
+      {bulkRemoveOpen ? (
+        <ConfirmModal
+          title={t("accounts.bulkRemoveTitle", { count: selectedAccounts.length })}
+          body={t("accounts.bulkRemoveBody", {
+            count: selectedAccounts.length,
+            names: bulkRemoveNames,
+          })}
+          confirmLabel={t("accounts.bulkRemoveConfirm")}
+          danger
+          busy={bulkBusy}
+          onConfirm={() => void confirmBulkRemove()}
+          onClose={() => setBulkRemoveOpen(false)}
         />
       ) : null}
     </div>
