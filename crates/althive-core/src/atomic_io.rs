@@ -32,9 +32,40 @@ pub fn write_private_file(path: &Path, data: &[u8]) -> Result<(), CoreError> {
 
     set_owner_only_permissions(temp.path())?;
 
-    temp.persist(path)
-        .map_err(|error| CoreError::Storage(format!("Failed to persist file: {error}")))?;
-    Ok(())
+    persist_temp_file(temp, path)
+}
+
+/// Replaces the target file; Windows retries briefly while a scanner or indexer holds the old file.
+fn persist_temp_file(temp: tempfile::NamedTempFile, path: &Path) -> Result<(), CoreError> {
+    #[cfg(windows)]
+    {
+        let mut temp = temp;
+        const ATTEMPTS: u32 = 6;
+        for attempt in 0..ATTEMPTS {
+            match temp.persist(path) {
+                Ok(_) => return Ok(()),
+                Err(error)
+                    if error.error.kind() == std::io::ErrorKind::PermissionDenied
+                        && attempt + 1 < ATTEMPTS =>
+                {
+                    temp = error.file;
+                    std::thread::sleep(std::time::Duration::from_millis(25));
+                }
+                Err(error) => {
+                    return Err(CoreError::Storage(format!(
+                        "Failed to persist file: {error}"
+                    )))
+                }
+            }
+        }
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        temp.persist(path)
+            .map_err(|error| CoreError::Storage(format!("Failed to persist file: {error}")))?;
+        Ok(())
+    }
 }
 
 /// Copies an existing file to its `.bak` companion. Returns `false` when there is no file yet.
