@@ -4,6 +4,16 @@ All notable changes to AltHive are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.14.1] - 2026-12-31
+
+### Added
+
+- **One-time passphrase change without the old one.** A user with no security questions yet can set a new passphrase once from Safety and privacy without typing the old one. The security-question setup opens next and reuses the new passphrase. Later changes require the current passphrase.
+
+### Changed
+
+- Uninstalling on Windows, or removing the Linux .deb package, now deletes saved accounts, settings, cache, and WebView data so a new install starts at the password setup screen.
+
 ## [0.14.0] - 2026-12-30
 
 ### Added
