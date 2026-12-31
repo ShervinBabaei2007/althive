@@ -1,29 +1,37 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { bridge } from "../bridge";
+import { GameThumb } from "../components/GameThumb";
 import {
   IconAccounts,
   IconCheck,
-  IconClients,
   IconGames,
   IconPlay,
   IconPlus,
   IconShield,
 } from "../components/icons";
+import { PresenceBadge } from "../components/PresenceBadge";
 import { EmptyState, Spinner } from "../components/ui";
 import { displayNameOf, initialsOf } from "../format";
 import { useT } from "../i18n";
+import { useAvatars } from "../useAvatars";
+import { useGameIcons } from "../useGameIcons";
 import type {
   AccountSummary,
   AppSettings,
   CapabilityReport,
   GameLibraryData,
   LibraryGame,
+  UserPresence,
   ViewKey,
 } from "../types";
 
+const MAX_HOME_ACCOUNTS = 4;
+const MAX_HOME_GAMES = 4;
+
 interface DashboardViewProps {
   accounts: AccountSummary[];
+  presence: Record<number, UserPresence>;
   library: GameLibraryData;
   capabilities: CapabilityReport;
   settings: AppSettings;
@@ -41,6 +49,7 @@ interface DashboardViewProps {
 
 export function DashboardView({
   accounts,
+  presence,
   library,
   capabilities,
   settings,
@@ -53,9 +62,26 @@ export function DashboardView({
   onOpenKeyDialog,
 }: DashboardViewProps) {
   const { t } = useT();
+  const avatars = useAvatars(accounts);
   const [runningCount, setRunningCount] = useState<number | null>(null);
   const [scanning, setScanning] = useState(capabilities.processMonitoring);
   const [scanFailed, setScanFailed] = useState(false);
+  const [recoveryConfigured, setRecoveryConfigured] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    bridge
+      .getRecoveryStatus()
+      .then((status) => {
+        if (!cancelled) {
+          setRecoveryConfigured(status.recoveryKeyConfigured);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     if (!capabilities.processMonitoring) {
@@ -85,18 +111,35 @@ export function DashboardView({
     };
   }, [capabilities.processMonitoring]);
 
-  const healthyCount = useMemo(
-    () => accounts.filter((account) => account.health === "healthy").length,
-    [accounts],
-  );
   const recentAccounts = useMemo(
     () =>
       [...accounts]
         .sort((left, right) => (right.lastUsedAt ?? "").localeCompare(left.lastUsedAt ?? ""))
-        .slice(0, 5),
+        .slice(0, MAX_HOME_ACCOUNTS),
     [accounts],
   );
-  const recentGames = useMemo(() => library.recent.slice(0, 5), [library.recent]);
+  const recentGames = useMemo(
+    () => library.recent.slice(0, MAX_HOME_GAMES),
+    [library.recent],
+  );
+  const gameIcons = useGameIcons(recentGames.map((game) => game.universeId));
+  const onlineCount = useMemo(
+    () =>
+      accounts.reduce(
+        (count, account) => ((presence[account.userId]?.presenceType ?? 0) > 0 ? count + 1 : count),
+        0,
+      ),
+    [accounts, presence],
+  );
+  const presenceLoaded = Object.keys(presence).length > 0;
+  const onlineValue = accounts.length === 0 ? "0" : presenceLoaded ? String(onlineCount) : "—";
+  const openGamesValue = !capabilities.processMonitoring
+    ? "—"
+    : scanning
+      ? t("dash.scanning")
+      : scanFailed
+        ? "—"
+        : String(runningCount ?? "—");
 
   // Onboarding steps tick themselves from local, non-secret state.
   const addStepDone = accounts.length > 0 || settings.noLoginPlayed;
@@ -125,16 +168,36 @@ export function DashboardView({
   }
 
   return (
-    <div className="flex flex-col gap-5">
-      <section className="hero-card">
-        <span className="hero-icon">
-          <IconGames size={28} />
-        </span>
-        <div>
-          <h2 className="hero-title">{t("dash.hello")}</h2>
-          <p className="hero-text">{t("dash.helloHint")}</p>
+    <div className="flex flex-col gap-4">
+      <section className="dashboard-welcome">
+        <div className="min-w-0 flex-1">
+          <h2 className="dashboard-greeting">{t("dash.hello")}</h2>
+          <p className="dashboard-hint">{t("dash.helloHint")}</p>
+        </div>
+        <div className="dashboard-actions">
+          <button type="button" className="btn btn-primary" onClick={onOpenPlaySheet}>
+            <IconPlay size={15} />
+            {t("dash.playGame")}
+          </button>
+          <button type="button" className="btn" onClick={onAddAccount}>
+            <IconPlus size={15} />
+            {t("dash.addAccount")}
+          </button>
         </div>
       </section>
+
+      {recoveryConfigured === false ? (
+        <div className="notice notice-warning recovery-reminder" role="status">
+          <IconShield size={16} />
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-semibold">{t("recoveryKey.reminderTitle")}</p>
+            <p className="text-xs leading-relaxed">{t("recoveryKey.reminderBody")}</p>
+          </div>
+          <button type="button" className="btn btn-sm" onClick={() => onNavigate("safety")}>
+            {t("recoveryKey.reminderAction")}
+          </button>
+        </div>
+      ) : null}
 
       {!onboardingDone ? (
         <section className="panel" aria-labelledby="dashboard-start-heading">
@@ -143,7 +206,7 @@ export function DashboardView({
               {t("dash.startHere")}
             </h2>
           </div>
-          <div className="flex flex-col gap-3 p-4">
+          <div className="flex flex-col gap-4 p-4">
             <ul className="step-checklist">
               {stepRow(addStepDone, t("dash.stepAdd"))}
               {stepRow(pickStepDone, t("dash.stepPick"))}
@@ -172,125 +235,47 @@ export function DashboardView({
         </section>
       ) : null}
 
-      {lastPlayed ? (
-        <section className="panel" aria-labelledby="dashboard-play-again-heading">
-          <div className="flex flex-wrap items-center gap-3 p-4">
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-semibold" id="dashboard-play-again-heading">
-                {t("dash.lastPlayed", { game: lastPlayed.name })}
-              </p>
-              <p className="text-xs text-muted">{t("dash.playAsDifferent")}</p>
-            </div>
-            {lastPlayedAccount && lastPlayedAccount.health === "expired" ? (
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={() => onOpenKeyDialog(lastPlayedAccount)}
-              >
-                <IconShield size={14} />
-                {t("dash.playAgainExpired")}
-              </button>
-            ) : lastPlayedAccount ? (
-              <button type="button" className="btn btn-primary" onClick={onPlayAgain}>
-                <IconPlay size={14} />
-                {t("dash.playAgain")}
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={() =>
-                  onPlayGame({
-                    universeId: lastPlayed.universeId,
-                    placeId: lastPlayed.placeId,
-                    name: lastPlayed.name,
-                  })
-                }
-              >
-                <IconPlay size={14} />
-                {t("dash.playAgain")}
-              </button>
-            )}
-            {accounts.length <= 1 ? (
-              <button type="button" className="btn btn-sm" onClick={onAddAccount}>
-                <IconPlus size={14} />
-                {t("dash.addAnother")}
-              </button>
-            ) : null}
-          </div>
-        </section>
-      ) : null}
-
-      <section
-        className="grid grid-cols-1 gap-3 sm:grid-cols-3"
-        aria-label={t("dash.quickActions")}
-      >
-        <button type="button" className="big-action" onClick={onOpenPlaySheet}>
-          <span className="big-action-icon">
-            <IconGames size={24} />
-          </span>
-          <span>
-            <span className="big-action-title">{t("dash.playGame")}</span>
-            <span className="big-action-hint">{t("dash.playGameHint")}</span>
-          </span>
-        </button>
-        <button type="button" className="big-action" onClick={onAddAccount}>
-          <span className="big-action-icon">
-            <IconPlus size={24} />
-          </span>
-          <span>
-            <span className="big-action-title">{t("dash.addAccount")}</span>
-            <span className="big-action-hint">{t("dash.addAccountHint")}</span>
-          </span>
-        </button>
-        <button type="button" className="big-action" onClick={() => onNavigate("clients")}>
-          <span className="big-action-icon">
-            <IconClients size={24} />
-          </span>
-          <span>
-            <span className="big-action-title">{t("dash.openGames")}</span>
-            <span className="big-action-hint">{t("dash.openGamesHint")}</span>
+      <section className="dashboard-stats" aria-label={t("dash.overview")}>
+        <div className="dashboard-stat">
+          <span className="dashboard-stat-label">{t("dash.accounts")}</span>
+          <span className="dashboard-stat-value">{accounts.length}</span>
+        </div>
+        <div className="dashboard-stat">
+          <span className="dashboard-stat-label">{t("dash.onlineNow")}</span>
+          <span className="dashboard-stat-value">{onlineValue}</span>
+        </div>
+        <button
+          type="button"
+          className="dashboard-stat dashboard-stat-button"
+          onClick={() => onNavigate("clients")}
+          aria-label={`${t("dash.running")}: ${openGamesValue}`}
+        >
+          <span className="dashboard-stat-label">{t("dash.running")}</span>
+          <span className="dashboard-stat-value">
+            {scanning && capabilities.processMonitoring ? <Spinner /> : openGamesValue}
           </span>
         </button>
       </section>
 
-      <section className="grid grid-cols-2 gap-3 lg:grid-cols-4" aria-label={t("dash.accounts")}>
-        <div className="metric-card">
-          <span className="metric-label">{t("dash.accounts")}</span>
-          <span className="metric-value">{accounts.length}</span>
-        </div>
-        <div className="metric-card">
-          <span className="metric-label">{t("dash.healthy")}</span>
-          <span className="metric-value text-success">{healthyCount}</span>
-        </div>
-        <div className="metric-card">
-          <span className="metric-label">{t("dash.needsCheck")}</span>
-          <span className="metric-value text-warning">{accounts.length - healthyCount}</span>
-        </div>
-        <div className="metric-card">
-          <span className="metric-label">{t("dash.running")}</span>
-          {!capabilities.processMonitoring ? (
-            <>
-              <span className="metric-value">—</span>
-              <span className="text-xs text-muted">{t("dash.runningUnavailable")}</span>
-            </>
-          ) : scanning ? (
-            <span className="mt-1">
-              <Spinner label={t("dash.scanning")} />
-            </span>
-          ) : (
-            <span className="metric-value">{scanFailed ? "—" : (runningCount ?? "—")}</span>
-          )}
-        </div>
-      </section>
-
-      <section className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-        <div className="panel">
+      <div className="dashboard-columns">
+        <section className="panel" aria-labelledby="dashboard-accounts-heading">
           <div className="panel-header">
-            <h2 className="panel-title">{t("dash.recentAccounts")}</h2>
-            <span className="text-xs text-muted">
-              {t("dash.vaultSummary", { count: accounts.length })}
-            </span>
+            <h2 id="dashboard-accounts-heading" className="panel-title">
+              {t("dash.recentAccounts")}
+            </h2>
+            {accounts.length > MAX_HOME_ACCOUNTS ? (
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => onNavigate("accounts")}
+              >
+                {t("dash.viewAll")}
+              </button>
+            ) : accounts.length > 0 ? (
+              <span className="text-xs text-muted">
+                {t("dash.vaultSummary", { count: accounts.length })}
+              </span>
+            ) : null}
           </div>
           {recentAccounts.length === 0 ? (
             <EmptyState
@@ -309,10 +294,14 @@ export function DashboardView({
                 <li key={account.userId}>
                   <button
                     type="button"
-                    className="flex w-full items-center gap-3 rounded-xl px-2.5 py-2.5 text-left hover:bg-surface-2"
+                    className="dashboard-account-row"
                     onClick={() => onNavigate("accounts")}
                   >
-                    <span className="avatar">{initialsOf(account)}</span>
+                    {avatars[account.userId] ? (
+                      <img className="avatar avatar-img" src={avatars[account.userId]} alt="" />
+                    ) : (
+                      <span className="avatar">{initialsOf(account)}</span>
+                    )}
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm font-semibold">
                         {displayNameOf(account)}
@@ -321,73 +310,117 @@ export function DashboardView({
                         @{account.username}
                       </span>
                     </span>
-                    <span
-                      className={`badge ${
-                        account.health === "healthy"
-                          ? "badge-healthy"
-                          : account.health === "expired"
-                            ? "badge-expired"
-                            : "badge-unchecked"
-                      }`}
-                    >
-                      {t(`accounts.health.${account.health}`)}
-                    </span>
+                    {account.health === "expired" ? (
+                      <span className="badge badge-expired">
+                        {t("accounts.health.expired")}
+                      </span>
+                    ) : null}
+                    <PresenceBadge presence={presence[account.userId]} />
                   </button>
                 </li>
               ))}
             </ul>
           )}
-        </div>
+        </section>
 
-        <div className="panel">
-          <div className="panel-header">
-            <h2 className="panel-title">{t("dash.recentGames")}</h2>
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={() => onNavigate("games")}
-            >
-              {t("dash.findGame")}
-            </button>
-          </div>
-          {recentGames.length === 0 ? (
-            <EmptyState
-              icon={<IconGames size={24} />}
-              title={t("dash.noRecent")}
-              action={
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={() => onNavigate("games")}
-                >
-                  <IconPlay size={14} />
-                  {t("dash.findGame")}
-                </button>
-              }
-            />
-          ) : (
-            <ul>
-              {recentGames.map((game) => (
-                <li key={`${game.universeId}:${game.placeId}`} className="game-row">
-                  <span className="game-thumb" aria-hidden="true">
-                    {game.name.slice(0, 1)}
-                  </span>
-                  <span className="min-w-0 flex-1 truncate text-sm font-medium">{game.name}</span>
+        <div className="flex flex-col gap-4">
+          {lastPlayed ? (
+            <section className="panel" aria-labelledby="dashboard-play-again-heading">
+              <div className="flex flex-wrap items-center gap-3 p-4">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-semibold" id="dashboard-play-again-heading">
+                    {t("dash.lastPlayed", { game: lastPlayed.name })}
+                  </p>
+                  <p className="text-xs text-muted">{t("dash.playAsDifferent")}</p>
+                </div>
+                {lastPlayedAccount && lastPlayedAccount.health === "expired" ? (
                   <button
                     type="button"
-                    className="btn btn-sm btn-primary"
-                    onClick={() => onPlayGame(game)}
-                    aria-label={`${t("games.play")} ${game.name}`}
+                    className="btn btn-primary"
+                    onClick={() => onOpenKeyDialog(lastPlayedAccount)}
                   >
-                    <IconPlay size={13} />
-                    {t("games.play")}
+                    <IconShield size={14} />
+                    {t("dash.playAgainExpired")}
                   </button>
-                </li>
-              ))}
-            </ul>
-          )}
+                ) : lastPlayedAccount ? (
+                  <button type="button" className="btn btn-primary" onClick={onPlayAgain}>
+                    <IconPlay size={14} />
+                    {t("dash.playAgain")}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() =>
+                      onPlayGame({
+                        universeId: lastPlayed.universeId,
+                        placeId: lastPlayed.placeId,
+                        name: lastPlayed.name,
+                      })
+                    }
+                  >
+                    <IconPlay size={14} />
+                    {t("dash.playAgain")}
+                  </button>
+                )}
+                {accounts.length <= 1 ? (
+                  <button type="button" className="btn btn-sm" onClick={onAddAccount}>
+                    <IconPlus size={14} />
+                    {t("dash.addAnother")}
+                  </button>
+                ) : null}
+              </div>
+            </section>
+          ) : null}
+
+          <section className="panel" aria-labelledby="dashboard-games-heading">
+            <div className="panel-header">
+              <h2 id="dashboard-games-heading" className="panel-title">
+                {t("dash.recentGames")}
+              </h2>
+              <button type="button" className="btn btn-sm" onClick={() => onNavigate("games")}>
+                {t("dash.findGame")}
+              </button>
+            </div>
+            {recentGames.length === 0 ? (
+              <EmptyState
+                icon={<IconGames size={24} />}
+                title={t("dash.noRecent")}
+                action={
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => onNavigate("games")}
+                  >
+                    <IconPlay size={14} />
+                    {t("dash.findGame")}
+                  </button>
+                }
+              />
+            ) : (
+              <ul>
+                {recentGames.map((game) => (
+                  <li key={`${game.universeId}:${game.placeId}`} className="game-row">
+                    <GameThumb name={game.name} icon={gameIcons[game.universeId]} />
+                    <span className="min-w-0 flex-1 truncate text-sm font-medium">
+                      {game.name}
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-primary"
+                      onClick={() => onPlayGame(game)}
+                      aria-label={`${t("games.play")} ${game.name}`}
+                    >
+                      <IconPlay size={13} />
+                      {t("games.play")}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
         </div>
-      </section>
+      </div>
     </div>
   );
 }

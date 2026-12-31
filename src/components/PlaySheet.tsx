@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 
 import { bridge } from "../bridge";
-import { displayNameOf, initialsOf } from "../format";
+import { displayNameOf, initialsOf, shortId } from "../format";
 import { describeError, useT } from "../i18n";
+import { useGameIcons } from "../useGameIcons";
 import type {
   AccountSummary,
   GameLibraryData,
@@ -11,6 +12,7 @@ import type {
   LibraryGame,
   SavedPlace,
 } from "../types";
+import { GameThumb } from "./GameThumb";
 import { IconPlay, IconSearch, IconX } from "./icons";
 import { Modal, Notice, Spinner } from "./ui";
 
@@ -19,7 +21,6 @@ type PlayStep = "game" | "who" | "check";
 interface PlaySheetProps {
   accounts: AccountSummary[];
   library: GameLibraryData;
-  simpleMode: boolean;
   initialGame: LibraryGame | null;
   initialAccount: AccountSummary | null;
   onClose: () => void;
@@ -40,7 +41,6 @@ function toLibraryGame(game: Pick<GameSummary, "universeId" | "placeId" | "name"
 export function PlaySheet({
   accounts,
   library,
-  simpleMode,
   initialGame,
   initialAccount,
   onClose,
@@ -73,6 +73,59 @@ export function PlaySheet({
   const [privateLink, setPrivateLink] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [lastServerCheck, setLastServerCheck] = useState<{
+    key: string;
+    id: string;
+    name: string | null;
+  } | null>(null);
+
+  const lastServerCandidate = useMemo(() => {
+    if (step !== "check" || !game || !account || mode !== "place") {
+      return null;
+    }
+    return (
+      library.lastServers.find(
+        (entry) => entry.userId === account.userId && entry.placeId === game.placeId,
+      ) ?? null
+    );
+  }, [step, game, account, mode, library.lastServers]);
+  const lastServerKey = lastServerCandidate
+    ? `${lastServerCandidate.userId}:${lastServerCandidate.placeId}:${lastServerCandidate.jobId}`
+    : "";
+
+  // Show "Play again on this server" only while that public server still exists.
+  useEffect(() => {
+    if (!lastServerCandidate || !game) {
+      return;
+    }
+    let cancelled = false;
+    bridge
+      .getServers(game.placeId)
+      .then((page) => {
+        if (cancelled) {
+          return;
+        }
+        const match = page.servers.find((server) => server.id === lastServerCandidate.jobId);
+        setLastServerCheck({
+          key: lastServerKey,
+          id: match?.id ?? "",
+          name: match?.name ?? null,
+        });
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setLastServerCheck({ key: lastServerKey, id: "", name: null });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [lastServerCandidate, lastServerKey, game]);
+
+  const lastServerAvailable =
+    lastServerCheck && lastServerCheck.key === lastServerKey && lastServerCheck.id
+      ? lastServerCheck
+      : null;
 
   const runSearch = useCallback(
     (searchQuery: string) => {
@@ -136,6 +189,11 @@ export function PlaySheet({
       return true;
     });
   }, [library]);
+
+  const icons = useGameIcons([
+    ...savedGames.map((entry) => entry.universeId),
+    ...results.map((entry) => entry.universeId),
+  ]);
 
   const filteredAccounts = useMemo(() => {
     const needle = accountQuery.trim().toLowerCase();
@@ -309,9 +367,7 @@ export function PlaySheet({
               <ul className="flex max-h-40 flex-col gap-1 overflow-y-auto">
                 {savedGames.map((entry) => (
                   <li key={`${entry.universeId}:${entry.placeId}`} className="game-row">
-                    <span className="game-thumb" aria-hidden="true">
-                      {entry.name.slice(0, 1) || "?"}
-                    </span>
+                    <GameThumb name={entry.name} icon={icons[entry.universeId]} />
                     <span className="min-w-0 flex-1 truncate text-sm font-medium">
                       {entry.name}
                     </span>
@@ -336,17 +392,7 @@ export function PlaySheet({
               <ul className="flex max-h-40 flex-col gap-1 overflow-y-auto">
                 {library.savedPlaces.map((place) => (
                   <li key={place.placeId} className="game-row">
-                    {place.icon ? (
-                      <img
-                        src={place.icon}
-                        alt=""
-                        className="h-8 w-8 shrink-0 rounded object-cover"
-                      />
-                    ) : (
-                      <span className="game-thumb" aria-hidden="true">
-                        {place.name.slice(0, 1) || "?"}
-                      </span>
-                    )}
+                    <GameThumb name={place.name} icon={place.icon ?? undefined} />
                     <button
                       type="button"
                       className="min-w-0 flex-1 truncate text-left text-sm font-medium"
@@ -394,9 +440,7 @@ export function PlaySheet({
                   const key = `${entry.universeId}:${entry.placeId}`;
                   return (
                     <li key={key} className="game-row">
-                      <span className="game-thumb" aria-hidden="true">
-                        {entry.name.slice(0, 1) || "?"}
-                      </span>
+                      <GameThumb name={entry.name} icon={icons[entry.universeId]} />
                       <span className="min-w-0 flex-1 truncate text-sm font-medium">
                         {entry.name}
                       </span>
@@ -420,30 +464,30 @@ export function PlaySheet({
             </section>
           ) : null}
 
-          <details className="more-panel">
-            <summary>{t("play.haveGameId")}</summary>
-            <div className="more-panel-body">
-              <form className="flex items-end gap-2" onSubmit={chooseGameId}>
-                <div className="field min-w-[160px] flex-1">
-                  <label className="field-label" htmlFor="play-game-id">
-                    {t("accounts.launchPlace")}
-                  </label>
-                  <input
-                    id="play-game-id"
-                    className="input"
-                    inputMode="numeric"
-                    value={placeIdInput}
-                    onChange={(event) => setPlaceIdInput(event.target.value)}
-                    placeholder={t("accounts.launchPlacePlaceholder")}
-                    autoComplete="off"
-                  />
-                </div>
-                <button type="submit" className="btn">
-                  {t("play.chooseGame")}
-                </button>
-              </form>
-            </div>
-          </details>
+          <section className="play-options-panel" aria-labelledby="play-game-id-heading">
+            <h3 id="play-game-id-heading" className="field-label">
+              {t("play.haveGameId")}
+            </h3>
+            <form className="flex flex-wrap items-end gap-2" onSubmit={chooseGameId}>
+              <div className="field min-w-[160px] flex-1">
+                <label className="field-label" htmlFor="play-game-id">
+                  {t("accounts.launchPlace")}
+                </label>
+                <input
+                  id="play-game-id"
+                  className="input"
+                  inputMode="numeric"
+                  value={placeIdInput}
+                  onChange={(event) => setPlaceIdInput(event.target.value)}
+                  placeholder={t("accounts.launchPlacePlaceholder")}
+                  autoComplete="off"
+                />
+              </div>
+              <button type="submit" className="btn">
+                {t("play.chooseGame")}
+              </button>
+            </form>
+          </section>
         </div>
       ) : null}
 
@@ -535,73 +579,94 @@ export function PlaySheet({
             {t("play.joiningAs", { game: game.name, account: displayNameOf(account) })}
           </p>
 
-          {!simpleMode ? (
-            <details className="more-panel">
-              <summary>{t("accounts.advanced")}</summary>
-              <div className="more-panel-body flex flex-col gap-3">
-                <fieldset className="flex flex-col gap-1.5">
-                  <legend className="field-label mb-1">{t("accounts.launchMode")}</legend>
-                  <div className="grid grid-cols-2 gap-2">
-                    <label className="choice-row">
-                      <input
-                        type="radio"
-                        name="play-mode"
-                        checked={mode === "place"}
-                        onChange={() => {
-                          setMode("place");
-                          setError(null);
-                        }}
-                      />
-                      <span>{t("accounts.launchModePlace")}</span>
-                    </label>
-                    <label className="choice-row">
-                      <input
-                        type="radio"
-                        name="play-mode"
-                        checked={mode === "private"}
-                        onChange={() => {
-                          setMode("private");
-                          setError(null);
-                        }}
-                      />
-                      <span>{t("accounts.launchModePrivate")}</span>
-                    </label>
-                  </div>
-                </fieldset>
-                {mode === "place" ? (
-                  <div className="field">
-                    <label className="field-label" htmlFor="play-job-id">
-                      {t("accounts.launchJob")}
-                    </label>
-                    <input
-                      id="play-job-id"
-                      className="input font-mono"
-                      value={jobId}
-                      onChange={(event) => setJobId(event.target.value)}
-                      placeholder={t("accounts.launchJobPlaceholder")}
-                      autoComplete="off"
-                      spellCheck={false}
-                    />
-                  </div>
-                ) : (
-                  <div className="field">
-                    <label className="field-label" htmlFor="play-private-link">
-                      {t("accounts.launchPrivate")}
-                    </label>
-                    <textarea
-                      id="play-private-link"
-                      className="textarea font-mono"
-                      value={privateLink}
-                      onChange={(event) => setPrivateLink(event.target.value)}
-                      placeholder={t("accounts.launchPrivatePlaceholder")}
-                      autoComplete="off"
-                      spellCheck={false}
-                    />
-                  </div>
-                )}
-              </div>
-            </details>
+          {lastServerAvailable ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs text-muted">
+                {t("games.lastServer", {
+                  name: lastServerAvailable.name?.trim() || shortId(lastServerAvailable.id, 8),
+                })}
+              </span>
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={busy}
+                onClick={() =>
+                  launch(game, {
+                    kind: "place",
+                    placeId: game.placeId,
+                    jobId: lastServerAvailable.id,
+                  })
+                }
+              >
+                <IconPlay size={13} />
+                {t("games.playAgainServer")}
+              </button>
+            </div>
           ) : null}
+
+          <section className="play-options-panel" aria-labelledby="play-server-options-heading">
+            <h3 id="play-server-options-heading" className="field-label">
+              {t("play.serverSection")}
+            </h3>
+            <p className="field-hint">{t("play.serverHint")}</p>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <label className="choice-row">
+                <input
+                  type="radio"
+                  name="play-mode"
+                  checked={mode === "place"}
+                  onChange={() => {
+                    setMode("place");
+                    setError(null);
+                  }}
+                />
+                <span>{t("play.publicServer")}</span>
+              </label>
+              <label className="choice-row">
+                <input
+                  type="radio"
+                  name="play-mode"
+                  checked={mode === "private"}
+                  onChange={() => {
+                    setMode("private");
+                    setError(null);
+                  }}
+                />
+                <span>{t("play.privateServer")}</span>
+              </label>
+            </div>
+            {mode === "place" ? (
+              <div className="field">
+                <label className="field-label" htmlFor="play-job-id">
+                  {t("accounts.launchJob")}
+                </label>
+                <input
+                  id="play-job-id"
+                  className="input font-mono"
+                  value={jobId}
+                  onChange={(event) => setJobId(event.target.value)}
+                  placeholder={t("accounts.launchJobPlaceholder")}
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+              </div>
+            ) : (
+              <div className="field">
+                <label className="field-label" htmlFor="play-private-link">
+                  {t("accounts.launchPrivate")}
+                </label>
+                <textarea
+                  id="play-private-link"
+                  className="textarea font-mono"
+                  value={privateLink}
+                  onChange={(event) => setPrivateLink(event.target.value)}
+                  placeholder={t("accounts.launchPrivatePlaceholder")}
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+              </div>
+            )}
+          </section>
 
           <div className="flex items-center gap-2">
             <button

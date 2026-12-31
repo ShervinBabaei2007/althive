@@ -4,8 +4,9 @@ import { bridge } from "../bridge";
 import { chooseDiagnosticsDestination } from "../dialogs";
 import { IconCopy, IconDownload, IconRefresh } from "../components/icons";
 import { Notice, Spinner } from "../components/ui";
+import { formatDateTime } from "../format";
 import { describeError, useT } from "../i18n";
-import type { CapabilityReport } from "../types";
+import type { ActivityEntry, CapabilityReport } from "../types";
 
 type NotifyKind = "success" | "error" | "info";
 
@@ -22,8 +23,9 @@ export function DiagnosticsView({
   onCapabilitiesChange,
   onNotify,
 }: DiagnosticsViewProps) {
-  const { t } = useT();
+  const { t, lang } = useT();
   const [report, setReport] = useState<CapabilityReport>(capabilities);
+  const [activity, setActivity] = useState<ActivityEntry[]>([]);
   const [text, setText] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -45,14 +47,45 @@ export function DiagnosticsView({
       });
   }, [onCapabilitiesChange, t]);
 
+  const loadActivity = useCallback(() => {
+    bridge
+      .getActivityLog()
+      .then(setActivity)
+      .catch(() => undefined);
+  }, []);
+
   useEffect(() => {
     loadReport();
-  }, [loadReport]);
+    loadActivity();
+  }, [loadReport, loadActivity]);
+
+  async function copyActivity() {
+    const text = activity
+      .map((entry) => `${entry.timestamp} [${entry.kind}] ${entry.message}`)
+      .join("\n");
+    try {
+      await navigator.clipboard.writeText(text);
+      onNotify("success", t("activity.copied"));
+    } catch {
+      onNotify("error", t("activity.copyFailed"));
+    }
+  }
+
+  async function clearActivity() {
+    try {
+      await bridge.clearActivityLog();
+      setActivity([]);
+      onNotify("success", t("activity.cleared"));
+    } catch (caught) {
+      onNotify("error", describeError(caught, t));
+    }
+  }
 
   function refresh() {
     setLoading(true);
     setError(null);
     loadReport();
+    loadActivity();
   }
 
   async function copyReport() {
@@ -100,7 +133,7 @@ export function DiagnosticsView({
             {t("diag.refresh")}
           </button>
         </div>
-        <div className="flex flex-col gap-3 p-4">
+        <div className="flex flex-col gap-4 p-4">
           <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="rounded-lg border border-line bg-surface-2 p-3">
               <dt className="text-xs text-muted">{t("diag.process")}</dt>
@@ -152,6 +185,51 @@ export function DiagnosticsView({
         </div>
       </section>
 
+      <section className="panel" aria-labelledby="diagnostics-activity-heading">
+        <div className="panel-header">
+          <h2 id="diagnostics-activity-heading" className="panel-title">
+            {t("activity.title")}
+          </h2>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => void copyActivity()}
+              disabled={activity.length === 0}
+            >
+              <IconCopy size={14} />
+              {t("activity.copy")}
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => void clearActivity()}
+              disabled={activity.length === 0}
+            >
+              {t("activity.clear")}
+            </button>
+          </div>
+        </div>
+        <div className="flex flex-col gap-4 p-4">
+          <p className="text-xs text-muted">{t("activity.hint")}</p>
+          {activity.length === 0 ? (
+            <p className="text-sm text-muted">{t("activity.empty")}</p>
+          ) : (
+            <ul className="activity-list">
+              {activity.map((entry, index) => (
+                <li key={`${entry.timestamp}:${index}`} className="activity-row">
+                  <span className="text-faint">
+                    {formatDateTime(entry.timestamp, lang)}
+                  </span>
+                  <span className="badge badge-neutral">{entry.kind}</span>
+                  <span className="min-w-0 flex-1">{entry.message}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </section>
+
       {!simpleMode ? (
         <section className="panel" aria-labelledby="diagnostics-report-heading">
           <div className="panel-header">
@@ -179,7 +257,7 @@ export function DiagnosticsView({
               </button>
             </div>
           </div>
-          <div className="flex flex-col gap-2 p-4">
+          <div className="flex flex-col gap-4 p-4">
             <p className="text-xs text-muted">{t("diag.reportHint")}</p>
             {loading ? (
               <Spinner label={t("diag.loading")} />

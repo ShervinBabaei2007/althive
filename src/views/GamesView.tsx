@@ -9,10 +9,12 @@ import {
 } from "react";
 
 import { bridge } from "../bridge";
+import { GameThumb } from "../components/GameThumb";
 import { IconPlay, IconSearch, IconServer, IconStar } from "../components/icons";
 import { EmptyState, Modal, Notice, Spinner } from "../components/ui";
 import { formatDecimal, formatNumber, shortId } from "../format";
 import { describeError, useT } from "../i18n";
+import { useGameIcons } from "../useGameIcons";
 import type {
   AccountSummary,
   GameLibraryData,
@@ -50,13 +52,25 @@ function sameGame(left: LibraryGame, right: LibraryGame): boolean {
 
 interface ServersModalProps {
   game: GameSummary;
+  icon?: string;
   accounts: AccountSummary[];
+  library: GameLibraryData;
+  onLibraryChange: (library: GameLibraryData) => void;
   onClose: () => void;
   onLaunch: (request: LaunchRequest) => void;
   onOpenInRoblox: (placeId: number | null) => void;
 }
 
-function ServersModal({ game, accounts, onClose, onLaunch, onOpenInRoblox }: ServersModalProps) {
+function ServersModal({
+  game,
+  icon,
+  accounts,
+  library,
+  onLibraryChange,
+  onClose,
+  onLaunch,
+  onOpenInRoblox,
+}: ServersModalProps) {
   const { t, lang } = useT();
   const selectId = useId();
   const [servers, setServers] = useState<ServerInfo[]>([]);
@@ -115,6 +129,33 @@ function ServersModal({ game, accounts, onClose, onLaunch, onOpenInRoblox }: Ser
     () => accounts.find((account) => String(account.userId) === accountId) ?? accounts[0],
     [accountId, accounts],
   );
+
+  const favoriteServerIds = useMemo(
+    () =>
+      new Set(
+        library.favoriteServers
+          .filter((server) => server.placeId === game.placeId)
+          .map((server) => server.jobId),
+      ),
+    [library.favoriteServers, game.placeId],
+  );
+  const lastServer = selectedAccount
+    ? library.lastServers.find(
+        (entry) => entry.userId === selectedAccount.userId && entry.placeId === game.placeId,
+      )
+    : undefined;
+  const lastServerOnline = lastServer
+    ? servers.find((server) => server.id === lastServer.jobId)
+    : undefined;
+
+  async function toggleServerFavorite(server: ServerInfo, name: string) {
+    setError(null);
+    try {
+      onLibraryChange(await bridge.toggleFavoriteServer(game.placeId, server.id, name));
+    } catch (caught) {
+      setError(describeError(caught, t));
+    }
+  }
 
   function join(server: ServerInfo) {
     if (!selectedAccount) {
@@ -179,6 +220,24 @@ function ServersModal({ game, accounts, onClose, onLaunch, onOpenInRoblox }: Ser
           </div>
         )}
 
+        {selectedAccount && lastServerOnline ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs text-muted">
+              {t("games.lastServer", {
+                name: lastServerOnline.name?.trim() || shortId(lastServerOnline.id, 8),
+              })}
+            </span>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => join(lastServerOnline)}
+            >
+              <IconPlay size={13} />
+              {t("games.playAgainServer")}
+            </button>
+          </div>
+        ) : null}
+
         {error ? <Notice kind="error">{error}</Notice> : null}
 
         {loading ? (
@@ -206,13 +265,20 @@ function ServersModal({ game, accounts, onClose, onLaunch, onOpenInRoblox }: Ser
               ].filter(Boolean);
               return (
                 <li key={server.id} className="server-row">
-                  <span className="game-thumb" aria-hidden="true">
-                    {name.slice(0, 1).toUpperCase()}
-                  </span>
+                  <GameThumb name={name} icon={icon} />
                   <div className="server-info">
                     <div className="server-name">{name}</div>
                     <div className="server-meta">{details.join(" · ")}</div>
                   </div>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    aria-pressed={favoriteServerIds.has(server.id)}
+                    onClick={() => void toggleServerFavorite(server, name)}
+                    aria-label={`${favoriteServerIds.has(server.id) ? t("games.removeFavoriteServer") : t("games.favoriteServer")} ${name}`}
+                  >
+                    <IconStar size={14} filled={favoriteServerIds.has(server.id)} />
+                  </button>
                   <button
                     type="button"
                     className="btn btn-sm btn-primary"
@@ -259,6 +325,11 @@ export function GamesView({
   const [favoriteBusy, setFavoriteBusy] = useState<string | null>(null);
   const [serversGame, setServersGame] = useState<GameSummary | null>(null);
   const requestId = useRef(0);
+  const icons = useGameIcons([
+    ...results.map((game) => game.universeId),
+    ...library.favorites.map((game) => game.universeId),
+    ...library.recent.map((game) => game.universeId),
+  ]);
 
   const fetchGames = useCallback(
     (searchQuery: string) => {
@@ -378,6 +449,7 @@ export function GamesView({
                 <LibraryGameRow
                   key={`${game.universeId}:${game.placeId}`}
                   game={game}
+                  icon={icons[game.universeId]}
                   favorite
                   favoriteBusy={favoriteBusy === `${game.universeId}:${game.placeId}`}
                   onToggleFavorite={() => void toggleFavorite(game)}
@@ -409,6 +481,7 @@ export function GamesView({
                 <LibraryGameRow
                   key={`${game.universeId}:${game.placeId}`}
                   game={game}
+                  icon={icons[game.universeId]}
                   favorite={isFavorite(game)}
                   favoriteBusy={favoriteBusy === `${game.universeId}:${game.placeId}`}
                   onToggleFavorite={() => void toggleFavorite(game)}
@@ -444,9 +517,7 @@ export function GamesView({
               const key = `${game.universeId}:${game.placeId}`;
               return (
                 <li key={key} className="game-row">
-                  <span className="game-thumb" aria-hidden="true">
-                    {game.name.slice(0, 1) || "?"}
-                  </span>
+                  <GameThumb name={game.name} icon={icons[game.universeId]} />
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-sm font-medium">{game.name}</div>
                     <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted">
@@ -500,7 +571,10 @@ export function GamesView({
       {serversGame ? (
         <ServersModal
           game={serversGame}
+          icon={icons[serversGame.universeId]}
           accounts={accounts}
+          library={library}
+          onLibraryChange={onLibraryChange}
           onClose={() => setServersGame(null)}
           onLaunch={onLaunch}
           onOpenInRoblox={onOpenInRoblox}
@@ -512,6 +586,7 @@ export function GamesView({
 
 interface LibraryGameRowProps {
   game: LibraryGame;
+  icon?: string;
   favorite: boolean;
   favoriteBusy: boolean;
   playLabel: string;
@@ -522,6 +597,7 @@ interface LibraryGameRowProps {
 
 function LibraryGameRow({
   game,
+  icon,
   favorite,
   favoriteBusy,
   playLabel,
@@ -532,9 +608,7 @@ function LibraryGameRow({
   const { t } = useT();
   return (
     <li className="game-row">
-      <span className="game-thumb" aria-hidden="true">
-        {game.name.slice(0, 1) || "?"}
-      </span>
+      <GameThumb name={game.name} icon={icon} />
       <span className="min-w-0 flex-1 truncate text-sm font-medium">{game.name}</span>
       <button
         type="button"
