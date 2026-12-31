@@ -48,6 +48,7 @@ pub fn run() {
             commands::open_data_folder,
             commands::lock_vault,
             commands::change_vault_passphrase,
+            commands::change_vault_passphrase_once,
             commands::get_recovery_status,
             commands::regenerate_recovery_code,
             commands::set_security_questions,

@@ -84,6 +84,8 @@ export const bridge = {
   lockVault: () => call<void>("lock_vault"),
   changeVaultPassphrase: (current: string, newPassword: string | null) =>
     call<void>("change_vault_passphrase", { current, newPassword }),
+  changeVaultPassphraseOnce: (newPassword: string) =>
+    call<void>("change_vault_passphrase_once", { newPassword }),
   getRecoveryStatus: () => call<RecoveryStatus>("get_recovery_status"),
   regenerateRecoveryCode: (currentPassword: string) =>
     call<string>("regenerate_recovery_code", { currentPassword }),

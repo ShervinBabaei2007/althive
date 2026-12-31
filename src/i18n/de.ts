@@ -666,6 +666,9 @@ export const de: Record<TranslationKey, string> = {
   "safety.confirmNewPassword": "Neues Passwort noch einmal eingeben",
   "safety.changeSubmit": "Passwort aktualisieren",
   "safety.changed": "Passwort aktualisiert",
+  "safety.changeOnceHint":
+    "Es sind noch keine Sicherheitsfragen eingerichtet. Du kannst einmalig ein neues Passwort setzen, ohne das alte einzugeben. Danach richte drei Sicherheitsfragen ein.",
+  "safety.changeOnceNewPassword": "Neues Passwort",
   "safety.strengthTitle": "Meinen Tresor stärken",
   "safety.strengthBody":
     "Dein Tresor nutzt ältere Verschlüsselungseinstellungen. Das Verbessern dauert einen Moment und behält eine Wiederherstellungskopie.",

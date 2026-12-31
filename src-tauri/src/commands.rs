@@ -285,6 +285,27 @@ pub async fn change_vault_passphrase(
     .await
 }
 
+/// Changes the passphrase once without the old one, while the vault is unlocked
+/// and no security questions are set.
+#[tauri::command]
+pub async fn change_vault_passphrase_once(
+    state: State<'_, SharedState>,
+    new_password: String,
+) -> Result<(), CoreError> {
+    let shared = shared_state(&state);
+    run_blocking(move || {
+        let new_password = Zeroizing::new(new_password);
+        let mut guard = shared.lock_vault()?;
+        guard
+            .as_mut()
+            .ok_or(CoreError::VaultLocked)?
+            .change_passphrase_once(new_password.as_str())?;
+        shared.record_activity("vault", "Changed the passphrase once without the old one");
+        Ok(())
+    })
+    .await
+}
+
 /// Reports whether the vault has security questions set up; no secrets are returned.
 #[tauri::command(async)]
 pub fn get_recovery_status(state: State<'_, SharedState>) -> Result<RecoveryStatus, CoreError> {

@@ -585,6 +585,9 @@ export const pt: Record<TranslationKey, string> = {
   "safety.confirmNewPassword": "Type the new passphrase again",
   "safety.changeSubmit": "Update passphrase",
   "safety.changed": "Passphrase updated",
+  "safety.changeOnceHint":
+    "Ainda não há perguntas de segurança configuradas. Podes definir uma nova palavra-passe uma vez sem escrever a anterior. Depois, configura três perguntas de segurança.",
+  "safety.changeOnceNewPassword": "Nova palavra-passe",
   "safety.strengthTitle": "Make my vault stronger",
   "safety.strengthBody": "Your vault uses older encryption settings. Upgrading takes a moment and keeps a recovery copy.",
   "safety.strengthAction": "Upgrade my vault",

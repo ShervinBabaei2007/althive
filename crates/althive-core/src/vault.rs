@@ -156,6 +156,9 @@ struct VaultEnvelope {
     kdf: EnvelopeKdf,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     key_slots: Option<EnvelopeKeySlots>,
+    /// True after the vault's one-time passphrase change without the old passphrase.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    one_time_passphrase_change_used: bool,
     nonce: String,
     ciphertext: String,
 }
@@ -200,6 +203,8 @@ pub struct RecoveryStatus {
     pub configured: bool,
     pub question_ids: Vec<String>,
     pub recovery_key_configured: bool,
+    /// True until the one-time change without the old passphrase is used.
+    pub one_time_passphrase_change_available: bool,
 }
 
 struct SecuritySlotMaterial {
@@ -229,6 +234,8 @@ pub struct Vault {
     security: Option<SecuritySlotMaterial>,
     /// Optional slot that wraps `data_key` with a key derived from a recovery code.
     recovery: Option<RecoverySlotMaterial>,
+    /// Set after the single passphrase change that does not ask for the old one.
+    one_time_passphrase_change_used: bool,
     accounts: Vec<Account>,
     skip_next_backup_rotation: bool,
 }
@@ -286,6 +293,7 @@ impl Vault {
             kdf,
             security: None,
             recovery: Some(recovery),
+            one_time_passphrase_change_used: false,
             accounts: Vec::new(),
             skip_next_backup_rotation: false,
         };
@@ -401,15 +409,59 @@ impl Vault {
         let previous_salt = std::mem::replace(&mut self.salt, salt);
         let previous_kdf = std::mem::replace(&mut self.kdf, kdf);
         let previous_wrap_key = std::mem::replace(&mut self.wrap_key, wrap_key);
+        let previous_one_time = std::mem::replace(&mut self.one_time_passphrase_change_used, true);
         if let Err(error) = self.save() {
             self.salt = previous_salt;
             self.kdf = previous_kdf;
             self.wrap_key = previous_wrap_key;
+            self.one_time_passphrase_change_used = previous_one_time;
             return Err(error);
         }
 
         // Confirm the rewritten vault opens with the new settings.
         let verified = Vault::open(&self.path, next)?;
+        if verified.accounts().len() != self.accounts.len() {
+            return Err(CoreError::Storage(
+                "The vault did not reopen after the password change".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Changes the passphrase once without asking for the old one.
+    ///
+    /// The vault must already be unlocked, have no security questions set, and
+    /// never have used this one-time change. Later changes require the current
+    /// passphrase.
+    pub fn change_passphrase_once(&mut self, new_password: &str) -> Result<(), CoreError> {
+        if self.security.is_some() {
+            return Err(CoreError::InvalidInput(
+                "Security questions are already set up; use the normal passphrase change".into(),
+            ));
+        }
+        if self.one_time_passphrase_change_used {
+            return Err(CoreError::InvalidInput(
+                "The one-time passphrase change was already used".into(),
+            ));
+        }
+        validation::validate_password(new_password)?;
+
+        let salt = generate_salt();
+        let kdf = KdfConfig::default();
+        let wrap_key = derive_key(new_password, &salt, kdf)?;
+        let previous_salt = std::mem::replace(&mut self.salt, salt);
+        let previous_kdf = std::mem::replace(&mut self.kdf, kdf);
+        let previous_wrap_key = std::mem::replace(&mut self.wrap_key, wrap_key);
+        let previous_one_time = std::mem::replace(&mut self.one_time_passphrase_change_used, true);
+        if let Err(error) = self.save() {
+            self.salt = previous_salt;
+            self.kdf = previous_kdf;
+            self.wrap_key = previous_wrap_key;
+            self.one_time_passphrase_change_used = previous_one_time;
+            return Err(error);
+        }
+
+        let verified = Vault::open(&self.path, new_password)?;
         if verified.accounts().len() != self.accounts.len() {
             return Err(CoreError::Storage(
                 "The vault did not reopen after the password change".into(),
@@ -530,6 +582,7 @@ impl Vault {
                 security,
                 recovery,
             }),
+            one_time_passphrase_change_used: self.one_time_passphrase_change_used,
             nonce: BASE64.encode(payload_nonce),
             ciphertext: BASE64.encode(ciphertext),
         };
@@ -898,6 +951,7 @@ pub fn recovery_status(path: &Path) -> Result<RecoveryStatus, CoreError> {
             configured: false,
             question_ids: Vec::new(),
             recovery_key_configured: false,
+            one_time_passphrase_change_available: false,
         });
     }
     let data = read_vault_bytes(path)?;
@@ -912,18 +966,21 @@ pub fn recovery_status(path: &Path) -> Result<RecoveryStatus, CoreError> {
                 configured: true,
                 question_ids,
                 recovery_key_configured,
+                one_time_passphrase_change_available: false,
             });
         }
         return Ok(RecoveryStatus {
             configured: false,
             question_ids: Vec::new(),
             recovery_key_configured,
+            one_time_passphrase_change_available: !envelope.one_time_passphrase_change_used,
         });
     }
     Ok(RecoveryStatus {
         configured: false,
         question_ids: Vec::new(),
         recovery_key_configured: false,
+        one_time_passphrase_change_available: false,
     })
 }
 
@@ -988,6 +1045,7 @@ pub fn reset_with_recovery_key(
         kdf,
         security,
         recovery: Some(material),
+        one_time_passphrase_change_used: envelope.one_time_passphrase_change_used,
         accounts,
         skip_next_backup_rotation: false,
     };
@@ -1081,6 +1139,7 @@ pub fn reset_with_security_answers(
         kdf,
         security: Some(material),
         recovery,
+        one_time_passphrase_change_used: envelope.one_time_passphrase_change_used,
         accounts,
         skip_next_backup_rotation: false,
     };
@@ -1128,6 +1187,7 @@ fn open_legacy(
         kdf,
         security: None,
         recovery: None,
+        one_time_passphrase_change_used: false,
         accounts,
         skip_next_backup_rotation: false,
     })
@@ -1199,6 +1259,7 @@ fn open_v2(
         kdf,
         security,
         recovery,
+        one_time_passphrase_change_used: envelope.one_time_passphrase_change_used,
         accounts,
         skip_next_backup_rotation: false,
     })
@@ -1568,6 +1629,7 @@ pub fn encrypt_accounts_with_recovery(
                 parallelism: recovery.kdf.parallelism,
             }),
         }),
+        one_time_passphrase_change_used: false,
         nonce: BASE64.encode(payload_nonce),
         ciphertext: BASE64.encode(ciphertext),
     };
@@ -1642,6 +1704,7 @@ pub fn encrypt_accounts_with_password(
             parallelism: kdf.parallelism,
         },
         key_slots: None,
+        one_time_passphrase_change_used: false,
         nonce: BASE64.encode(nonce),
         ciphertext: BASE64.encode(ciphertext),
     };
@@ -1860,6 +1923,63 @@ mod tests {
 
         let reopened = Vault::open(&path, "strong-password-1").unwrap();
         assert_eq!(reopened.kdf, KdfConfig::default());
+    }
+
+    #[test]
+    fn change_passphrase_once_works_one_time_without_questions() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vault.json");
+        let mut vault = Vault::create_with_config(&path, "strong-password-1", cheap_kdf()).unwrap();
+        vault
+            .upsert_validated(synthetic_account(1, "First", "synthetic-token-111"))
+            .unwrap();
+        assert!(
+            recovery_status(&path)
+                .unwrap()
+                .one_time_passphrase_change_available
+        );
+
+        vault
+            .change_passphrase_once("four random words here")
+            .unwrap();
+        assert!(
+            !recovery_status(&path)
+                .unwrap()
+                .one_time_passphrase_change_available
+        );
+        let reopened = Vault::open(&path, "four random words here").unwrap();
+        assert_eq!(reopened.accounts().len(), 1);
+        assert!(matches!(
+            Vault::open(&path, "strong-password-1").unwrap_err(),
+            CoreError::VaultAuthFailed(_)
+        ));
+
+        // The second free change is rejected; the vault still opens with the new passphrase.
+        let error = vault
+            .change_passphrase_once("another strong passphrase")
+            .unwrap_err();
+        assert!(matches!(error, CoreError::InvalidInput(_)));
+        assert!(Vault::open(&path, "four random words here").is_ok());
+    }
+
+    #[test]
+    fn change_passphrase_once_is_unavailable_after_security_questions_exist() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vault.json");
+        let mut vault = Vault::create_with_config(&path, "strong-password-1", cheap_kdf()).unwrap();
+        vault
+            .set_security_questions("strong-password-1", &sample_answers())
+            .unwrap();
+        assert!(
+            !recovery_status(&path)
+                .unwrap()
+                .one_time_passphrase_change_available
+        );
+        let error = vault
+            .change_passphrase_once("four random words here")
+            .unwrap_err();
+        assert!(matches!(error, CoreError::InvalidInput(_)));
+        assert!(Vault::open(&path, "strong-password-1").is_ok());
     }
 
     #[test]

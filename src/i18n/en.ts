@@ -656,6 +656,9 @@ export const en = {
   "safety.confirmNewPassword": "Type the new passphrase again",
   "safety.changeSubmit": "Update passphrase",
   "safety.changed": "Passphrase updated",
+  "safety.changeOnceHint":
+    "No security questions are set up yet. You can set a new passphrase once without typing the old one. Next, set up three security questions.",
+  "safety.changeOnceNewPassword": "New passphrase",
   "safety.strengthTitle": "Make my vault stronger",
   "safety.strengthBody":
     "Your vault uses older encryption settings. Upgrading takes a moment and keeps a recovery copy.",

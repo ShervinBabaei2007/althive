@@ -31,6 +31,7 @@ vi.mock("./bridge", async (importOriginal) => {
       unlockVault: vi.fn(),
       lockVault: vi.fn(),
       changeVaultPassphrase: vi.fn(),
+      changeVaultPassphraseOnce: vi.fn(),
       getRecoveryStatus: vi.fn(),
       regenerateRecoveryCode: vi.fn(),
       setSecurityQuestions: vi.fn(),
@@ -104,6 +105,7 @@ const api = {
   unlockVault: mockOf("unlockVault"),
   lockVault: mockOf("lockVault"),
   changeVaultPassphrase: mockOf("changeVaultPassphrase"),
+  changeVaultPassphraseOnce: mockOf("changeVaultPassphraseOnce"),
   getRecoveryStatus: mockOf("getRecoveryStatus"),
   regenerateRecoveryCode: mockOf("regenerateRecoveryCode"),
   setSecurityQuestions: mockOf("setSecurityQuestions"),
@@ -324,10 +326,12 @@ beforeEach(() => {
   api.unlockVault.mockResolvedValue([baseAccount]);
   api.lockVault.mockResolvedValue(undefined);
   api.changeVaultPassphrase.mockResolvedValue(undefined);
+  api.changeVaultPassphraseOnce.mockResolvedValue(undefined);
   api.getRecoveryStatus.mockResolvedValue({
     configured: true,
     questionIds: ["favorite_food", "first_job", "first_pet"],
     recoveryKeyConfigured: true,
+    oneTimePassphraseChangeAvailable: false,
   });
   api.regenerateRecoveryCode.mockResolvedValue("NEWW-CODE-AAAA-BBBB-CCCC-DDDD-EEEE-FFFF");
   api.setSecurityQuestions.mockResolvedValue(undefined);
@@ -1314,6 +1318,53 @@ describe("safety and privacy", () => {
       ),
     );
     expect(await screen.findByText("Passphrase updated")).toBeInTheDocument();
+  });
+
+  it("changes the passphrase once without the old one and then sets up security questions", async () => {
+    api.getRecoveryStatus.mockResolvedValue({
+      configured: false,
+      questionIds: [],
+      recoveryKeyConfigured: true,
+      oneTimePassphraseChangeAvailable: true,
+    });
+    api.setSecurityQuestions.mockResolvedValue(undefined);
+    const user = userEvent.setup();
+    await renderReady();
+    await user.click(screen.getByRole("button", { name: "Safety and privacy" }));
+    await screen.findByText(/You can set a new passphrase once without typing the old one/);
+
+    await user.click(screen.getByRole("button", { name: "Change passphrase" }));
+    const dialog = openDialog();
+    await within(dialog).findByRole("heading", { name: "Change passphrase" });
+    expect(within(dialog).queryByLabelText("Current passphrase")).not.toBeInTheDocument();
+    await user.type(within(dialog).getByLabelText("New passphrase"), "new-passphrase-here");
+    await user.type(within(dialog).getByLabelText("Type the new passphrase again"), "new-passphrase-here");
+    await user.click(within(dialog).getByRole("button", { name: "Update passphrase" }));
+    await waitFor(() =>
+      expect(api.changeVaultPassphraseOnce).toHaveBeenCalledWith("new-passphrase-here"),
+    );
+    expect(api.changeVaultPassphrase).not.toHaveBeenCalled();
+
+    const securityDialog = await screen.findByRole("dialog");
+    expect(
+      within(securityDialog).getByRole("heading", { name: "Set up security questions" }),
+    ).toBeInTheDocument();
+    expect(within(securityDialog).queryByLabelText("Current passphrase")).not.toBeInTheDocument();
+    await user.selectOptions(within(securityDialog).getByLabelText("Question 1"), "first_pet");
+    await user.selectOptions(within(securityDialog).getByLabelText("Question 2"), "first_job");
+    await user.selectOptions(within(securityDialog).getByLabelText("Question 3"), "favorite_food");
+    const answers = within(securityDialog).getAllByLabelText("Your answer");
+    await user.type(answers[0]!, "Rex");
+    await user.type(answers[1]!, "Bakery");
+    await user.type(answers[2]!, "Pizza");
+    await user.click(within(securityDialog).getByRole("button", { name: "Set up questions" }));
+    await waitFor(() =>
+      expect(api.setSecurityQuestions).toHaveBeenCalledWith("new-passphrase-here", [
+        { questionId: "first_pet", answer: "Rex" },
+        { questionId: "first_job", answer: "Bakery" },
+        { questionId: "favorite_food", answer: "Pizza" },
+      ]),
+    );
   });
 
   it("offers the vault upgrade when encryption settings are older", async () => {

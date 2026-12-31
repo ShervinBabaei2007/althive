@@ -587,6 +587,9 @@ export const es: Record<TranslationKey, string> = {
   "safety.confirmNewPassword": "Vuelve a escribir la nueva frase de contraseña",
   "safety.changeSubmit": "Actualizar la frase de contraseña",
   "safety.changed": "Frase de contraseña actualizada",
+  "safety.changeOnceHint":
+    "Todavía no hay preguntas de seguridad configuradas. Puedes establecer una nueva frase de contraseña una vez sin escribir la anterior. Después, configura tres preguntas de seguridad.",
+  "safety.changeOnceNewPassword": "Nueva frase de contraseña",
   "safety.strengthTitle": "Hacer mi bóveda más segura",
   "safety.strengthBody": "Tu depósito utiliza ajustes de cifrado más antiguos. La actualización tarda un momento y conserva una copia de recuperación.",
   "safety.strengthAction": "Actualizar mi Vault",

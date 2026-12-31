@@ -72,6 +72,8 @@ export interface RecoveryStatus {
   configured: boolean;
   questionIds: string[];
   recoveryKeyConfigured: boolean;
+  /** True until the one-time change without the old passphrase is used. */
+  oneTimePassphraseChangeAvailable?: boolean;
 }
 
 /** New vault contents plus the one-time offline recovery code. */

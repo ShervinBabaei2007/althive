@@ -22,11 +22,18 @@ interface SafetyViewProps {
 interface ChangePassphraseModalProps {
   /** Pre-focus the upgrade flow when the vault uses older KDF settings. */
   upgrade: boolean;
+  /** One-time change without the current passphrase while no questions exist. */
+  allowWithoutCurrent: boolean;
   onClose: () => void;
-  onDone: () => void;
+  onDone: (newPassword?: string) => void;
 }
 
-function ChangePassphraseModal({ upgrade, onClose, onDone }: ChangePassphraseModalProps) {
+function ChangePassphraseModal({
+  upgrade,
+  allowWithoutCurrent,
+  onClose,
+  onDone,
+}: ChangePassphraseModalProps) {
   const { t } = useT();
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
@@ -37,11 +44,15 @@ function ChangePassphraseModal({ upgrade, onClose, onDone }: ChangePassphraseMod
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(null);
-    if (!current) {
+    if (!allowWithoutCurrent && !current) {
       setError(t("lock.passwordRequired"));
       return;
     }
     const replacement = next.trim();
+    if (allowWithoutCurrent && !replacement) {
+      setError(t("lock.passwordRequired"));
+      return;
+    }
     if (replacement) {
       const issue = checkPassword(replacement);
       if (issue === "tooShort" || issue === "whitespace" || issue === "empty") {
@@ -63,8 +74,12 @@ function ChangePassphraseModal({ upgrade, onClose, onDone }: ChangePassphraseMod
     }
     setBusy(true);
     try {
-      await bridge.changeVaultPassphrase(current, replacement ? replacement : null);
-      onDone();
+      if (allowWithoutCurrent) {
+        await bridge.changeVaultPassphraseOnce(replacement);
+      } else {
+        await bridge.changeVaultPassphrase(current, replacement ? replacement : null);
+      }
+      onDone(allowWithoutCurrent ? replacement : undefined);
       onClose();
     } catch (caught) {
       setError(describeError(caught, t));
@@ -92,26 +107,29 @@ function ChangePassphraseModal({ upgrade, onClose, onDone }: ChangePassphraseMod
       <form id="change-passphrase-form" className="flex flex-col gap-4" onSubmit={handleSubmit}>
         {error ? <Notice kind="error">{error}</Notice> : null}
         {upgrade ? <Notice kind="info">{t("safety.strengthBody")}</Notice> : null}
+        {allowWithoutCurrent ? <Notice kind="info">{t("safety.changeOnceHint")}</Notice> : null}
         <p className="text-xs text-muted">{t("safety.changePassphraseHint")}</p>
 
-        <div className="field">
-          <label className="field-label" htmlFor="passphrase-current">
-            {t("safety.currentPassword")}
-          </label>
-          <input
-            id="passphrase-current"
-            className="input"
-            type="password"
-            value={current}
-            onChange={(event) => setCurrent(event.target.value)}
-            autoComplete="current-password"
-            autoFocus
-          />
-        </div>
+        {!allowWithoutCurrent ? (
+          <div className="field">
+            <label className="field-label" htmlFor="passphrase-current">
+              {t("safety.currentPassword")}
+            </label>
+            <input
+              id="passphrase-current"
+              className="input"
+              type="password"
+              value={current}
+              onChange={(event) => setCurrent(event.target.value)}
+              autoComplete="current-password"
+              autoFocus
+            />
+          </div>
+        ) : null}
 
         <div className="field">
           <label className="field-label" htmlFor="passphrase-new">
-            {t("safety.newPassword")}
+            {allowWithoutCurrent ? t("safety.changeOnceNewPassword") : t("safety.newPassword")}
           </label>
           <input
             id="passphrase-new"
@@ -120,8 +138,11 @@ function ChangePassphraseModal({ upgrade, onClose, onDone }: ChangePassphraseMod
             value={next}
             onChange={(event) => setNext(event.target.value)}
             autoComplete="new-password"
+            autoFocus={allowWithoutCurrent}
           />
-          <p className="field-hint">{t("safety.newPasswordHint")}</p>
+          {!allowWithoutCurrent ? (
+            <p className="field-hint">{t("safety.newPasswordHint")}</p>
+          ) : null}
         </div>
 
         {next.trim() ? (
@@ -168,6 +189,8 @@ export function SafetyView({
   const [saving, setSaving] = useState(false);
   const [securityStatus, setSecurityStatus] = useState<RecoveryStatus | null>(null);
   const [securityModal, setSecurityModal] = useState(false);
+  // Passed to the questions modal after the one-time change so it is not asked again.
+  const [securityPassword, setSecurityPassword] = useState<string | undefined>(undefined);
   const [recoverySetupOpen, setRecoverySetupOpen] = useState(false);
   const [recoveryCode, setRecoveryCode] = useState<string | null>(null);
 
@@ -199,6 +222,26 @@ export function SafetyView({
     } finally {
       setSaving(false);
     }
+  }
+
+  const allowOneTimeChange =
+    !standalone &&
+    securityStatus !== null &&
+    !securityStatus.configured &&
+    securityStatus.oneTimePassphraseChangeAvailable === true;
+
+  function handlePassphraseChanged(newPassword?: string) {
+    onNotify("success", t("safety.changed"));
+    if (!newPassword) {
+      return;
+    }
+    setSecurityStatus((previous) =>
+      previous
+        ? { ...previous, oneTimePassphraseChangeAvailable: false }
+        : previous,
+    );
+    setSecurityPassword(newPassword);
+    setSecurityModal(true);
   }
 
   const body = (
@@ -334,6 +377,9 @@ export function SafetyView({
             </div>
           ) : null}
           <p className="text-xs text-muted">{t("safety.changePassphraseHint")}</p>
+          {allowOneTimeChange ? (
+            <Notice kind="info">{t("safety.changeOnceHint")}</Notice>
+          ) : null}
           <div>
             <button type="button" className="btn" onClick={() => setChangeModal("change")}>
               {t("safety.changePassphrase")}
@@ -361,6 +407,7 @@ export function SafetyView({
           {changeModal ? (
             <ChangePassphraseModal
               upgrade={changeModal === "upgrade"}
+              allowWithoutCurrent={false}
               onClose={() => setChangeModal(null)}
               onDone={() => onNotify("success", t("safety.changed"))}
             />
@@ -385,19 +432,25 @@ export function SafetyView({
       {changeModal ? (
         <ChangePassphraseModal
           upgrade={changeModal === "upgrade"}
+          allowWithoutCurrent={allowOneTimeChange && changeModal === "change"}
           onClose={() => setChangeModal(null)}
-          onDone={() => onNotify("success", t("safety.changed"))}
+          onDone={handlePassphraseChanged}
         />
       ) : null}
       {securityModal ? (
         <SecurityQuestionsModal
           configured={securityStatus?.configured ?? false}
-          onClose={() => setSecurityModal(false)}
+          password={securityPassword}
+          onClose={() => {
+            setSecurityModal(false);
+            setSecurityPassword(undefined);
+          }}
           onDone={() => {
             setSecurityStatus((previous) => ({
               configured: true,
               questionIds: previous?.questionIds ?? ["first_pet", "first_job", "favorite_food"],
               recoveryKeyConfigured: previous?.recoveryKeyConfigured ?? false,
+              oneTimePassphraseChangeAvailable: false,
             }));
             onNotify("success", t("security.saved"));
           }}
