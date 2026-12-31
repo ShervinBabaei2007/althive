@@ -232,12 +232,12 @@ user-ID index; Tailwind source scanning is restricted to `index.html` and
 - **Release:** version bumped to 0.14.0 (`Cargo.toml`, `package.json`, `package-lock.json`, `src-tauri/tauri.conf.json`), and the Unreleased notes moved into `## [0.14.0] - 2026-12-30`.
 - **Checks on 2026-12-30 (Windows):** `npm run typecheck` pass, `npm run lint` pass, `npm test -- --run` 77 passed across 7 files, `npm run build` pass, `cargo fmt --all -- --check` pass, `cargo clippy -p althive-core --all-targets -- -D warnings` pass, `cargo test -p althive-core` 139 passed, `cargo check -p althive` pass. Not viewed in the live window: the Updates page and the reformatted update dialogs.
 
-## Latest pass — uninstall data cleanup (v0.14.2, 2026-12-31)
+## Latest pass — uninstall data cleanup (v0.14.1, 2026-12-31)
 
 - **Root cause:** Windows builds stored `vault.json`, `library.json`, and `activity.json` in `%LOCALAPPDATA%\AltHive`, the same folder Tauri installs `althive.exe` into. The v0.14.1 uninstaller hook should delete that folder, but the installed copy on the test machine was still v0.13.0 (registry and file version), whose uninstaller has no cleanup hook.
 - **Data move:** Windows `data_dir` is now `%APPDATA%\AltHive` (same as settings), the cache is `%LOCALAPPDATA%\io.althive.desktop\cache`, and `AppPaths::migrate_legacy_windows_data` moves existing vault, backup, library, and activity files on first start. `ALTHIVE_DATA_DIR` portable installs skip the migration.
 - **Uninstaller:** the NSIS `POSTUNINSTALL` hook sets the current-user shell context and removes both old and new data folders plus WebView data.
-- **Checks (Windows dev machine):** `cargo fmt --all -- --check`, `cargo clippy -p althive-core --all-targets -- -D warnings`, `cargo test -p althive-core` (143 passed, 2 new path migration tests), `cargo check -p althive`, `npm run typecheck`, `npm run lint`, `npm test -- --run` (78 passed), and `npm run build` all pass. Not verified end to end: building and running the v0.14.2 NSIS installer and uninstaller; a fresh uninstall test is needed after the release.
+- **Checks (Windows dev machine):** `cargo fmt --all -- --check`, `cargo clippy -p althive-core --all-targets -- -D warnings`, `cargo test -p althive-core` (143 passed, 2 new path migration tests), `cargo check -p althive`, `npm run typecheck`, `npm run lint`, `npm test -- --run` (78 passed), and `npm run build` all pass. Not verified end to end: building and running the v0.14.1 NSIS installer and uninstaller; a fresh uninstall test is needed after the release.
 
 ## Remaining issues and limitations
 
